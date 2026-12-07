@@ -3,8 +3,10 @@ unit MicrosoftMcp.Graph.Transport.Raising;
 interface
 
 uses
+  System.JSON,
   MSGraph.Graph.Http.Types,
-  MSGraph.Graph.Http.Interfaces;
+  MSGraph.Graph.Http.Interfaces,
+  MicrosoftMcp.Graph.Exceptions;
 
 type
   // TGraphHttpClient turns an HTTP error into a JSON object {"error": "..."} that the higher-level clients of
@@ -16,8 +18,9 @@ type
   private
     FInnerTransport: IGraphHttpTransport;
 
-    class function ErrorCodeOf(const Response: TGraphHttpResponse): string; static;
-    class function RetryAfterOf(const Response: TGraphHttpResponse): Integer; static;
+    class function CreateHttpError(const Response: TGraphHttpResponse): EGraphHttpError; static;
+    class function ReadRequestId(const Response: TGraphHttpResponse; const ErrorObject: TJSONObject): string; static;
+    class function ReadRetryAfter(const Response: TGraphHttpResponse): Integer; static;
 
     function Checked(const Response: TGraphHttpResponse): TGraphHttpResponse;
 
@@ -31,39 +34,55 @@ type
 implementation
 
 uses
-  System.SysUtils,
-  System.JSON,
-  MicrosoftMcp.Graph.Exceptions;
+  System.SysUtils;
 
 const
   StatusRequestEntityTooLarge = 413;
   ErrorMember = 'error';
   CodeMember = 'code';
+  MessageMember = 'message';
+  InnerErrorMember = 'innerError';
+  RequestIdMember = 'request-id';
+  RequestIdHeader = 'request-id';
   RetryAfterHeader = 'Retry-After';
   NoRetryAfter = 0;
 
 { TRaisingGraphTransport }
 
-class function TRaisingGraphTransport.ErrorCodeOf(const Response: TGraphHttpResponse): string;
+class function TRaisingGraphTransport.CreateHttpError(const Response: TGraphHttpResponse): EGraphHttpError;
 begin
-  Result := '';
+  var ErrorCode := '';
+  var GraphMessage := '';
+  var ErrorObject: TJSONObject := nil;
 
   const Parsed = TJSONObject.ParseJSONValue(Response.Content);
   try
-    const IsObject = (Parsed is TJSONObject);
-    if not IsObject then
-      Exit;
-
-    var ErrorObject: TJSONObject := nil;
-    const HasErrorObject = TJSONObject(Parsed).TryGetValue<TJSONObject>(ErrorMember, ErrorObject);
+    const HasErrorObject = ((Parsed is TJSONObject) and TJSONObject(Parsed).TryGetValue<TJSONObject>(ErrorMember, ErrorObject));
     if HasErrorObject then
-      ErrorObject.TryGetValue<string>(CodeMember, Result);
+    begin
+      ErrorObject.TryGetValue<string>(CodeMember, ErrorCode);
+      ErrorObject.TryGetValue<string>(MessageMember, GraphMessage);
+    end;
+
+    Result := EGraphHttpError.Create(Response.StatusCode, ErrorCode, ReadRetryAfter(Response), GraphMessage, ReadRequestId(Response, ErrorObject));
   finally
     Parsed.Free;
   end;
 end;
 
-class function TRaisingGraphTransport.RetryAfterOf(const Response: TGraphHttpResponse): Integer;
+class function TRaisingGraphTransport.ReadRequestId(const Response: TGraphHttpResponse; const ErrorObject: TJSONObject): string;
+begin
+  Result := Response.HeaderValue(RequestIdHeader).Trim;
+  if not Result.IsEmpty then
+    Exit;
+
+  var InnerError: TJSONObject := nil;
+  const HasInnerError = (Assigned(ErrorObject) and ErrorObject.TryGetValue<TJSONObject>(InnerErrorMember, InnerError));
+  if HasInnerError then
+    InnerError.TryGetValue<string>(RequestIdMember, Result);
+end;
+
+class function TRaisingGraphTransport.ReadRetryAfter(const Response: TGraphHttpResponse): Integer;
 begin
   // Retry-After can also be an HTTP date; the wait is then unknown.
   const HeaderValue = Response.HeaderValue(RetryAfterHeader).Trim;
@@ -91,7 +110,7 @@ function TRaisingGraphTransport.Checked(const Response: TGraphHttpResponse): TGr
 begin
   const PassesThrough = (Response.IsSuccess or (Response.StatusCode = StatusRequestEntityTooLarge));
   if not PassesThrough then
-    raise EGraphHttpError.Create(Response.StatusCode, ErrorCodeOf(Response), RetryAfterOf(Response));
+    raise CreateHttpError(Response);
 
   Result := Response;
 end;

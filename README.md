@@ -26,13 +26,15 @@ Tools marked with `*` need confirmation: the first call returns a summary and a 
 |------|-------|
 | Mailboxes | `list_accounts`, `list_mailboxes`, `mailbox_add`, `mailbox_rename`, `mailbox_remove`* |
 | Mail | `mail_search`, `mail_list`, `mail_read`, `mail_list_folders`, `mail_list_attachments`, `mail_get_attachment`, `mail_get_signature`, `mail_create_draft`, `mail_update_draft`, `mail_create_reply_draft`, `mail_create_forward_draft`, `mail_delete_draft`, `mail_send_draft`*, `mail_send`*, `mail_forward`*, `mail_move`, `mail_mark_read`, `mail_delete`* |
-| Calendar | `calendar_list`, `calendar_search`, `calendar_get`, `calendar_create`*, `calendar_update`*, `calendar_delete`*, `calendar_respond`*, `calendar_propose_time`*, `calendar_availability` |
+| Calendar | `calendar_list`, `calendar_search`, `calendar_get`, `calendar_create`*, `calendar_update`*, `calendar_delete`*, `calendar_respond`*, `calendar_respond_many`*, `calendar_propose_time`*, `calendar_availability` |
 | Contacts | `contacts_search`, `contacts_get`, `contacts_create`, `contacts_update`, `contacts_delete`* |
 | People | `people_search`, `people_relevant` |
 | SharePoint | `sharepoint_search_sites`, `sharepoint_list_files`, `sharepoint_search_files`, `sharepoint_read_file`, `sharepoint_list_pages`, `sharepoint_read_page` |
 | OneDrive | `onedrive_list`, `onedrive_read`, `onedrive_upload`, `onedrive_create_folder`, `onedrive_move`, `onedrive_delete`* |
 
 `calendar_create` and `calendar_update` only need confirmation when the event has attendees, because then invitations or updates reach other people.
+
+`calendar_respond` and `calendar_respond_many` only need confirmation when the answer is sent to the organizer (`send_response` true). With `send_response` false the answer is only recorded in the calendar; use that for an invitation whose organizer requested no response, because Microsoft refuses a sent answer then. A comment only goes with a sent answer. `calendar_respond_many` answers up to 50 invitations in one call, records by default and asks one confirmation for all events when the answers are sent; it reports the result per event.
 
 ## Requirements
 
@@ -157,7 +159,7 @@ On Debian or Ubuntu: `sudo apt-get install -y libssl3 libcurl4 libpq5`.
 
 ## Security notes
 
-- Mail, calendar and file content, subjects, addresses and tokens are never written to the log.
+- Mail, calendar and file content, subjects, addresses and tokens are never written to the log. One exception: when Microsoft Graph refuses a request, the log gets its status, error code, request-id and the error text of Graph, shortened to 300 characters. That text explains the cause, such as an organizer that requested no response, and can in rare cases quote part of the request. The client only gets the status and the error code.
 - Anything that sends, deletes or reaches other people goes through the two-step confirmation described above. A token cannot be reused, used for other arguments, by another user or after it expired; a rejected attempt does not carry out the action.
 - `mail_move` refuses the well-known folders `deleteditems` and `recoverableitems*` and points to `mail_delete`, which asks for confirmation. A folder id that happens to be the Deleted Items folder is not recognised and is still accepted, so a move by folder id can delete a message without confirmation.
 - Graph errors are translated into messages that say what to do (reconnect the account, grant FullAccess, retry later).
