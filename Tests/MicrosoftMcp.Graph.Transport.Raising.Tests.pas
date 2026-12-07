@@ -48,7 +48,7 @@ type
     procedure HttpErrorKeepsGraphTextAndRequestIdForTheLog;
 
     [Test]
-    procedure LongGraphTextIsShortened;
+    procedure LongGraphTextIsShortenedForTheLog;
 
     [Test]
     procedure BadRequestIsTranslatedWithErrorCodeWithoutGraphText;
@@ -243,11 +243,12 @@ begin
   end;
 end;
 
-procedure TRaisingGraphTransportTests.LongGraphTextIsShortened;
+procedure TRaisingGraphTransportTests.LongGraphTextIsShortenedForTheLog;
 begin
   const Error = EGraphHttpError.Create(400, 'ErrorInvalidRequest', 0, StringOfChar('x', 1000), '');
   try
-    Assert.AreEqual(ShortenedLength, Error.GraphMessage.Length);
+    Assert.AreEqual(1000, Error.GraphMessage.Length, 'The exception keeps the original text');
+    Assert.AreEqual(ShortenedLength, Error.ShortGraphMessage.Length);
   finally
     Error.Free;
   end;

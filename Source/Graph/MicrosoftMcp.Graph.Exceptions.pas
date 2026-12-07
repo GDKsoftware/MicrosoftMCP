@@ -7,7 +7,7 @@ uses
 
 type
   // An HTTP status outside 2xx from Microsoft Graph. The message holds the status and Graph's error code only, never the
-  // error text of Graph, because that can quote mail content. The text is kept apart, shortened, for the server log.
+  // error text of Graph, because that can quote mail content. The text is kept apart for the server log.
   EGraphHttpError = class(Exception)
   private
     FStatusCode: Integer;
@@ -16,10 +16,13 @@ type
     FGraphMessage: string;
     FRequestId: string;
 
-    class function ValueOr(const Value: string; const Fallback: string): string; static;
+    class function GetValueOrDefault(const Value: string; const DefaultValue: string): string; static;
+
+    function GetShortGraphMessage: string;
 
   public
-    constructor Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer; const GraphMessage: string = ''; const RequestId: string = '');
+    constructor Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer); overload;
+    constructor Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer; const GraphMessage: string; const RequestId: string); overload;
 
     // Status, error code, request-id and the shortened text of Graph; only for the server log, never for the client.
     function LogText: string;
@@ -29,6 +32,8 @@ type
     // 0 when Graph sent no Retry-After in seconds.
     property RetryAfterSeconds: Integer read FRetryAfterSeconds;
     property GraphMessage: string read FGraphMessage;
+    // The text of Graph shortened to 300 characters, as the log gets it.
+    property ShortGraphMessage: string read GetShortGraphMessage;
     property RequestId: string read FRequestId;
   end;
 
@@ -47,7 +52,15 @@ const
 
 { EGraphHttpError }
 
-constructor EGraphHttpError.Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer; const GraphMessage: string; const RequestId: string);
+class function EGraphHttpError.GetValueOrDefault(const Value: string; const DefaultValue: string): string;
+begin
+  if Value.Trim.IsEmpty then
+    Result := DefaultValue
+  else
+    Result := Value;
+end;
+
+constructor EGraphHttpError.Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer);
 begin
   const HasErrorCode = not ErrorCode.IsEmpty;
   if HasErrorCode then
@@ -58,26 +71,31 @@ begin
   FStatusCode := StatusCode;
   FErrorCode := ErrorCode;
   FRetryAfterSeconds := RetryAfterSeconds;
-  FRequestId := RequestId;
+end;
 
-  const IsTooLong = (GraphMessage.Length > MaxGraphMessageLength);
-  if IsTooLong then
-    FGraphMessage := GraphMessage.Substring(0, MaxGraphMessageLength) + Ellipsis
-  else
-    FGraphMessage := GraphMessage;
+constructor EGraphHttpError.Create(const StatusCode: Integer; const ErrorCode: string; const RetryAfterSeconds: Integer; const GraphMessage: string; const RequestId: string);
+begin
+  Create(StatusCode, ErrorCode, RetryAfterSeconds);
+
+  FGraphMessage := GraphMessage;
+  FRequestId := RequestId;
 end;
 
 function EGraphHttpError.LogText: string;
 begin
-  Result := Format(LogTextFormat, [FStatusCode, ValueOr(FErrorCode, NoErrorCode), ValueOr(FRequestId, NoRequestId), ValueOr(FGraphMessage, NoGraphMessage)]);
+  Result := Format(LogTextFormat, [FStatusCode,
+                                   GetValueOrDefault(FErrorCode, NoErrorCode),
+                                   GetValueOrDefault(FRequestId, NoRequestId),
+                                   GetValueOrDefault(ShortGraphMessage, NoGraphMessage)]);
 end;
 
-class function EGraphHttpError.ValueOr(const Value: string; const Fallback: string): string;
+function EGraphHttpError.GetShortGraphMessage: string;
 begin
-  if Value.IsEmpty then
-    Result := Fallback
+  const IsTooLong = (FGraphMessage.Length > MaxGraphMessageLength);
+  if IsTooLong then
+    Result := FGraphMessage.Substring(0, MaxGraphMessageLength) + Ellipsis
   else
-    Result := Value;
+    Result := FGraphMessage;
 end;
 
 end.
