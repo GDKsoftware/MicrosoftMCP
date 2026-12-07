@@ -26,8 +26,12 @@ type
     class function IsServerHandled(const E: Exception): Boolean; static;
 
     // A tool result with isError and a message for Claude. An unexpected failure is logged with the tool and the
-    // exception class only, never its message, which may hold mail content.
+    // exception class only, never its message, which may hold mail content. An HTTP error of Graph is logged with its
+    // status, code, request-id and the shortened text of Graph, which the client does not get.
     class function ErrorValue(const Errors: TGraphErrorTranslator; const E: Exception; const Mailbox: TMailbox; const ToolName: string): TValue; static;
+
+    // The logging of ErrorValue and its message for Claude, for a tool that reports a failure per item.
+    class function FailureMessage(const Errors: TGraphErrorTranslator; const E: Exception; const Mailbox: TMailbox; const ToolName: string): string; static;
 
     // Serializes the response as structured content and frees it.
     class function ResponseValue(const Response: TObject): TValue; static;
@@ -61,6 +65,7 @@ uses
   MCPServer.Serializer,
   MCPServer.Tool.Result,
   MicrosoftMcp.Confirm.Arguments,
+  MicrosoftMcp.Graph.Exceptions,
   MicrosoftMcp.Tools.Exceptions;
 
 const
@@ -92,6 +97,7 @@ resourcestring
                   'expired, or was issued for other arguments or for an item that changed since. This is a new one.';
   NoResponse = 'The tool returned no response.';
   ToolFailedFormat = 'Tool %s failed: %s';
+  GraphFailedFormat = 'Tool %s: Microsoft Graph refused the request: %s';
 
 { TToolSupport }
 
@@ -115,12 +121,20 @@ end;
 
 class function TToolSupport.ErrorValue(const Errors: TGraphErrorTranslator; const E: Exception; const Mailbox: TMailbox; const ToolName: string): TValue;
 begin
+  const ToolResult = TMCPToolResult.Error(FailureMessage(Errors, E, Mailbox, ToolName));
+  Result := TValue.From<TMCPToolResult>(ToolResult);
+end;
+
+class function TToolSupport.FailureMessage(const Errors: TGraphErrorTranslator; const E: Exception; const Mailbox: TMailbox; const ToolName: string): string;
+begin
+  if E is EGraphHttpError then
+    TLogger.Warning(GraphFailedFormat, [ToolName, EGraphHttpError(E).LogText]);
+
   const IsUnexpected = ((not (E is EToolError)) and Errors.IsUnexpected(E));
   if IsUnexpected then
     TLogger.Warning(ToolFailedFormat, [ToolName, E.ClassName]);
 
-  const ToolResult = TMCPToolResult.Error(ErrorMessage(Errors, E, Mailbox));
-  Result := TValue.From<TMCPToolResult>(ToolResult);
+  Result := ErrorMessage(Errors, E, Mailbox);
 end;
 
 class function TToolSupport.ErrorMessage(const Errors: TGraphErrorTranslator; const E: Exception; const Mailbox: TMailbox): string;

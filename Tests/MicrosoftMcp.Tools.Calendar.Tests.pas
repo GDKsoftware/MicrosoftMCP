@@ -91,6 +91,18 @@ type
     procedure RespondWithSendingNeedsConfirmation;
 
     [Test]
+    procedure RespondManyWithoutSendingRunsImmediately;
+
+    [Test]
+    procedure RespondManyReportsFailurePerEvent;
+
+    [Test]
+    procedure RespondManyWithSendingNeedsOneConfirmation;
+
+    [Test]
+    procedure RespondManyRejectsTooManyEvents;
+
+    [Test]
     procedure ProposeTimeNeedsConfirmation;
 
     [Test]
@@ -122,6 +134,7 @@ uses
   MicrosoftMcp.Tools.Calendar.Update,
   MicrosoftMcp.Tools.Calendar.Delete,
   MicrosoftMcp.Tools.Calendar.Respond,
+  MicrosoftMcp.Tools.Calendar.RespondMany,
   MicrosoftMcp.Tools.Calendar.ProposeTime,
   MicrosoftMcp.Tools.Calendar.Availability,
   MicrosoftMcp.Tools.Calendar.Time,
@@ -556,7 +569,7 @@ begin
     const Body = LastRequestBody;
     try
       Assert.IsFalse(Body.GetValue<Boolean>('sendResponse'));
-      Assert.AreEqual('See you', Body.GetValue<string>('comment'));
+      Assert.IsNull(Body.GetValue('comment'), 'A comment only travels with a sent response; Graph refuses it otherwise');
     finally
       Body.Free;
     end;
@@ -584,6 +597,99 @@ begin
     Assert.Contains(FTransport.LastRequest.Url, '/me/events/e1/decline');
   finally
     Sent.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondManyWithoutSendingRunsImmediately;
+begin
+  FTransport.Respond(202, '');
+  const Tool: IMCPTool = TCalendarRespondManyTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","event_ids":["e1","e2"],"response":"accept"}');
+  try
+    AssertRanImmediately(CallResult);
+    Assert.AreEqual(2, CountRequests('POST'));
+    Assert.Contains(FTransport.RequestAt(0).Url, '/me/events/e1/accept');
+    Assert.Contains(FTransport.RequestAt(1).Url, '/me/events/e2/accept');
+
+    const Body = LastRequestBody;
+    try
+      Assert.IsFalse(Body.GetValue<Boolean>('sendResponse'), 'calendar_respond_many only records by default');
+      Assert.IsNull(Body.GetValue('comment'));
+    finally
+      Body.Free;
+    end;
+
+    Assert.AreEqual(2, TToolCall.Structured(CallResult).GetValue<Integer>('succeeded'));
+    Assert.AreEqual(0, TToolCall.Structured(CallResult).GetValue<Integer>('failed'));
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondManyReportsFailurePerEvent;
+begin
+  FTransport.Respond(400, '{"error":{"code":"ErrorInvalidRequest","message":"The meeting organizer has not requested a response."}}');
+  FTransport.Respond(202, '');
+  const Tool: IMCPTool = TCalendarRespondManyTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","event_ids":["e1","e2"],"response":"accept"}');
+  try
+    AssertRanImmediately(CallResult);
+    const Structured = TToolCall.Structured(CallResult);
+    Assert.AreEqual(1, Structured.GetValue<Integer>('succeeded'));
+    Assert.AreEqual(1, Structured.GetValue<Integer>('failed'));
+
+    const FirstError = Structured.GetValue<string>('results[0].error');
+    Assert.AreEqual('failed', Structured.GetValue<string>('results[0].status'));
+    Assert.Contains(FirstError, 'ErrorInvalidRequest');
+    Assert.IsFalse(FirstError.Contains('organizer'), 'The text of Graph is for the server log only');
+    Assert.AreEqual('recorded in the calendar', Structured.GetValue<string>('results[1].status'));
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondManyWithSendingNeedsOneConfirmation;
+begin
+  FTransport.Respond(200, EventWithAttendees);
+  const Tool: IMCPTool = TCalendarRespondManyTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","event_ids":["e1","e2"],"response":"decline","send_response":true}';
+
+  const FirstAnswer = Call(Tool, Arguments);
+  try
+    AssertNeedsConfirmation(FirstAnswer);
+    Assert.Contains(TToolCall.Structured(FirstAnswer).GetValue<string>('summary'), 'Decline 2 invitations');
+    Assert.AreEqual(0, CountRequests('POST'));
+  finally
+    FirstAnswer.Free;
+  end;
+
+  const SecondAnswer = Confirm(Tool, Arguments);
+  try
+    Assert.AreEqual(2, CountRequests('POST'));
+    Assert.AreEqual(2, TToolCall.Structured(SecondAnswer).GetValue<Integer>('succeeded'));
+  finally
+    SecondAnswer.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondManyRejectsTooManyEvents;
+begin
+  const Tool: IMCPTool = TCalendarRespondManyTool.Create(FServices);
+
+  var Ids := '"e0"';
+  for var Index := 1 to TCalendarRespondManyTool.MaxEvents do
+  begin
+    Ids := Ids + Format(',"e%d"', [Index]);
+  end;
+
+  const CallResult = Call(Tool, Format('{"mailbox":"gdk","event_ids":[%s],"response":"accept"}', [Ids]));
+  try
+    Assert.IsTrue(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.AreEqual(0, FTransport.RequestCount);
+  finally
+    CallResult.Free;
   end;
 end;
 

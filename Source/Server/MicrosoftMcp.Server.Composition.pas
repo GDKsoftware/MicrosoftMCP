@@ -113,6 +113,7 @@ uses
   MicrosoftMcp.Tools.Calendar.Update,
   MicrosoftMcp.Tools.Calendar.Delete,
   MicrosoftMcp.Tools.Calendar.Respond,
+  MicrosoftMcp.Tools.Calendar.RespondMany,
   MicrosoftMcp.Tools.Calendar.ProposeTime,
   MicrosoftMcp.Tools.Calendar.Availability,
   MicrosoftMcp.Tools.Contacts.Search,
@@ -465,6 +466,12 @@ begin
     function: IMCPTool
     begin
       Result := TCalendarRespondTool.Create(Services);
+    end);
+
+  TMCPRegistry.RegisterTool(TCalendarRespondManyTool.ToolName,
+    function: IMCPTool
+    begin
+      Result := TCalendarRespondManyTool.Create(Services);
     end);
 
   TMCPRegistry.RegisterTool(TCalendarProposeTimeTool.ToolName,

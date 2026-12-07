@@ -19,7 +19,8 @@ type
   private
     FAccountPageUrl: string;
 
-    function DescribeStatus(const StatusCode: Integer; const RetryAfterSeconds: Integer; const Mailbox: TMailbox): string;
+    function DescribeStatus(const StatusCode: Integer; const RetryAfterSeconds: Integer; const Mailbox: TMailbox; const ErrorCode: string = ''): string;
+    function DescribeOtherStatus(const StatusCode: Integer; const ErrorCode: string): string;
     function DescribeAccessDenied(const Mailbox: TMailbox): string;
     function DescribeThrottled(const RetryAfterSeconds: Integer): string;
     function ParseStatusCode(const ErrorText: string): Integer;
@@ -74,6 +75,7 @@ resourcestring
   ThrottledUnknownMessage = 'Microsoft Graph throttled the request (HTTP 429); retry later.';
   ServerErrorFormat = 'Microsoft Graph is temporarily unavailable (HTTP %d); try again later.';
   OtherStatusFormat = 'Microsoft Graph returned an error (HTTP %d).';
+  OtherStatusCodeFormat = 'Microsoft Graph returned an error (HTTP %d, %s). The details are in the server log.';
   UnknownFailure = 'The request to Microsoft Graph failed; the cause is not known. Try again later.';
   ExceptionFailureFormat = 'The request to Microsoft Graph failed (%s). Try again later.';
   InternalFailureFormat = 'The tool failed because of an internal error (%s). Try again later; when it keeps failing, tell the user.';
@@ -95,7 +97,7 @@ begin
   if E is EGraphHttpError then
   begin
     const HttpError = EGraphHttpError(E);
-    Exit(DescribeStatus(HttpError.StatusCode, HttpError.RetryAfterSeconds, Mailbox));
+    Exit(DescribeStatus(HttpError.StatusCode, HttpError.RetryAfterSeconds, Mailbox, HttpError.ErrorCode));
   end;
 
   if E is EGraphDriveValidationError then
@@ -155,7 +157,7 @@ begin
   Result := DescribeStatus(Response.StatusCode, ParseRetryAfter(Response), Mailbox);
 end;
 
-function TGraphErrorTranslator.DescribeStatus(const StatusCode: Integer; const RetryAfterSeconds: Integer; const Mailbox: TMailbox): string;
+function TGraphErrorTranslator.DescribeStatus(const StatusCode: Integer; const RetryAfterSeconds: Integer; const Mailbox: TMailbox; const ErrorCode: string): string;
 begin
   case StatusCode of
     StatusUnauthorized    : Result := Format(UnauthorizedFormat, [Mailbox.Slug, FAccountPageUrl]);
@@ -167,8 +169,16 @@ begin
     if StatusCode >= StatusServerError then
       Result := Format(ServerErrorFormat, [StatusCode])
     else
-      Result := Format(OtherStatusFormat, [StatusCode]);
+      Result := DescribeOtherStatus(StatusCode, ErrorCode);
   end;
+end;
+
+function TGraphErrorTranslator.DescribeOtherStatus(const StatusCode: Integer; const ErrorCode: string): string;
+begin
+  if ErrorCode.IsEmpty then
+    Result := Format(OtherStatusFormat, [StatusCode])
+  else
+    Result := Format(OtherStatusCodeFormat, [StatusCode, ErrorCode]);
 end;
 
 function TGraphErrorTranslator.DescribeAccessDenied(const Mailbox: TMailbox): string;

@@ -43,6 +43,15 @@ type
 
     [Test]
     procedure GraphHttpErrorIsTranslatedWithRetryAfter;
+
+    [Test]
+    procedure HttpErrorKeepsGraphTextAndRequestIdForTheLog;
+
+    [Test]
+    procedure LongGraphTextIsShortened;
+
+    [Test]
+    procedure BadRequestIsTranslatedWithErrorCodeWithoutGraphText;
   end;
 
 implementation
@@ -63,6 +72,9 @@ const
   AccessDeniedBody = '{"error":{"code":"ErrorAccessDenied","message":"' + SecretMailText + '"}}';
   ThrottledBody = '{"error":{"code":"TooManyRequests","message":"Slow down"}}';
   AccountPage = 'https://auth.example.test/account';
+  OrganizerText = 'The meeting organizer has not requested a response.';
+  BadRequestBody = '{"error":{"code":"ErrorInvalidRequest","message":"' + OrganizerText + '","innerError":{"request-id":"req-42"}}}';
+  ShortenedLength = 303;
 
 { TRaisingGraphTransportTests }
 
@@ -199,6 +211,57 @@ begin
     const Message = Translator.Translate(Error, FMailbox.Mailbox);
 
     Assert.Contains(Message, '17 s');
+  finally
+    Error.Free;
+    Translator.Free;
+  end;
+end;
+
+procedure TRaisingGraphTransportTests.HttpErrorKeepsGraphTextAndRequestIdForTheLog;
+begin
+  FTransport.Respond(400, BadRequestBody);
+
+  var Raised: EGraphHttpError := nil;
+  try
+    ListFolders;
+  except
+    on EGraphHttpError do
+    begin
+      Raised := EGraphHttpError(AcquireExceptionObject);
+    end;
+  end;
+
+  try
+    Assert.IsNotNull(Raised);
+    Assert.AreEqual('ErrorInvalidRequest', Raised.ErrorCode);
+    Assert.AreEqual(OrganizerText, Raised.GraphMessage);
+    Assert.AreEqual('req-42', Raised.RequestId);
+    Assert.Contains(Raised.LogText, OrganizerText);
+    Assert.IsFalse(Raised.Message.Contains(OrganizerText), 'The text of Graph is for the log only');
+  finally
+    Raised.Free;
+  end;
+end;
+
+procedure TRaisingGraphTransportTests.LongGraphTextIsShortened;
+begin
+  const Error = EGraphHttpError.Create(400, 'ErrorInvalidRequest', 0, StringOfChar('x', 1000), '');
+  try
+    Assert.AreEqual(ShortenedLength, Error.GraphMessage.Length);
+  finally
+    Error.Free;
+  end;
+end;
+
+procedure TRaisingGraphTransportTests.BadRequestIsTranslatedWithErrorCodeWithoutGraphText;
+begin
+  const Translator = TGraphErrorTranslator.Create(AccountPage);
+  const Error = EGraphHttpError.Create(400, 'ErrorInvalidRequest', 0, OrganizerText, 'req-42');
+  try
+    const Message = Translator.Translate(Error, FMailbox.Mailbox);
+
+    Assert.Contains(Message, 'ErrorInvalidRequest');
+    Assert.IsFalse(Message.Contains(OrganizerText));
   finally
     Error.Free;
     Translator.Free;
