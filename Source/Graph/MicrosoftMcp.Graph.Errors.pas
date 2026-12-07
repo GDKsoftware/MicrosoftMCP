@@ -20,7 +20,7 @@ type
     FAccountPageUrl: string;
 
     function DescribeStatus(const StatusCode: Integer; const RetryAfterSeconds: Integer; const Mailbox: TMailbox; const ErrorCode: string = ''): string;
-    function DescribeOtherStatus(const StatusCode: Integer; const ErrorCode: string): string;
+    function DescribeUnhandledStatus(const StatusCode: Integer; const ErrorCode: string): string;
     function DescribeAccessDenied(const Mailbox: TMailbox): string;
     function DescribeThrottled(const RetryAfterSeconds: Integer): string;
     function ParseStatusCode(const ErrorText: string): Integer;
@@ -169,11 +169,11 @@ begin
     if StatusCode >= StatusServerError then
       Result := Format(ServerErrorFormat, [StatusCode])
     else
-      Result := DescribeOtherStatus(StatusCode, ErrorCode);
+      Result := DescribeUnhandledStatus(StatusCode, ErrorCode);
   end;
 end;
 
-function TGraphErrorTranslator.DescribeOtherStatus(const StatusCode: Integer; const ErrorCode: string): string;
+function TGraphErrorTranslator.DescribeUnhandledStatus(const StatusCode: Integer; const ErrorCode: string): string;
 begin
   if ErrorCode.IsEmpty then
     Result := Format(OtherStatusFormat, [StatusCode])
