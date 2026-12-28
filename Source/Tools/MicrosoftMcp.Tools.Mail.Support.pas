@@ -51,6 +51,13 @@ type
 
     class function MailboxLabel(const Resolved: TResolvedMailbox): string; static;
     class function RecipientsText(const ToRecipients, CcRecipients, BccRecipients: TArray<string>): string; static;
+
+    // The text that goes out with a confirmed action, as its summary shows it: quoted, and past ExcerptLength
+    // characters only the start plus the full length.
+    class function Excerpt(const Text: string): string; static;
+
+    // Empty without a comment, so it fits behind any summary sentence.
+    class function CommentText(const Comment: string): string; static;
   end;
 
 implementation
@@ -63,8 +70,13 @@ uses
 const
   DefaultTop = 25;
   MaximumTop = 100;
+  ExcerptLength = 300;
 
 resourcestring
+  NoText = '(empty)';
+  WholeTextFormat = '"%s"';
+  ExcerptFormat = '"%s..." (the first %d of %d characters)';
+  CommentFormat = ' with the comment %s';
   NoRecipients = 'At least one recipient is needed.';
   MailboxLabelFormat = '"%s" (%s)';
   NoRecipientsText = '(no recipients)';
@@ -245,6 +257,33 @@ begin
   const Bcc = Join(CleanRecipients(BccRecipients));
   if not Bcc.IsEmpty then
     Result := Result + Format(BccText, [Bcc]);
+end;
+
+class function TMailSupport.Excerpt(const Text: string): string;
+begin
+  const Trimmed = Text.Trim;
+  if Trimmed.IsEmpty then
+    Exit(NoText);
+
+  const FitsWhole = (Trimmed.Length <= ExcerptLength);
+  if FitsWhole then
+  begin
+    Result := Format(WholeTextFormat, [Trimmed]);
+  end
+  else
+  begin
+    const Start = Trimmed.Substring(0, ExcerptLength);
+    Result := Format(ExcerptFormat, [Start, ExcerptLength, Trimmed.Length]);
+  end;
+end;
+
+class function TMailSupport.CommentText(const Comment: string): string;
+begin
+  if Comment.Trim.IsEmpty then
+    Exit('');
+
+  const Quoted = Excerpt(Comment);
+  Result := Format(CommentFormat, [Quoted]);
 end;
 
 class function TMailSupport.Join(const Values: TArray<string>): string;

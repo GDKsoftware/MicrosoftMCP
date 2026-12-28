@@ -79,7 +79,7 @@ uses
 resourcestring
   ToolDescription = 'Creates an event in a mailbox calendar. Without attendees it is created at once. With attendees they receive an ' +
                     'invitation, which needs confirmation: the first call returns a summary and a confirmation_token.';
-  SummaryFormat = 'Create the event "%s" (%s) in mailbox %s and send an invitation to %s.';
+  SummaryFormat = 'Create the event "%s" (%s) in mailbox %s and send an invitation to %s. Its description: %s.';
   CreatedStatus = 'created';
 
 { TCalendarCreateTool }
@@ -103,7 +103,10 @@ begin
   const Moment = TCalendarTime.Resolve(Params.StartTime, Params.EndTime, Params.TimeZone, True);
   const Attendees = string.Join(', ', TCalendarSupport.CleanAttendees(Params.Attendees));
 
-  Result := Format(SummaryFormat, [Params.Subject, Moment.Describe, TMailSupport.MailboxLabel(Mailbox), Attendees]);
+  const MailboxLabel = TMailSupport.MailboxLabel(Mailbox);
+  const Description = TMailSupport.Excerpt(Params.Body);
+
+  Result := Format(SummaryFormat, [Params.Subject, Moment.Describe, MailboxLabel, Attendees, Description]);
   if Moment.AssumedUtc then
     Result := Result + ' ' + Moment.Note;
 end;

@@ -66,7 +66,7 @@ uses
 resourcestring
   ToolDescription = 'Writes and sends a message in one step. This reaches other people and cannot be undone, so it needs confirmation: ' +
                     'the first call returns a summary and a confirmation_token. To let the user review the text first, use mail_create_draft.';
-  SummaryFormat = 'Send an e-mail with subject "%s" from mailbox %s to %s.';
+  SummaryFormat = 'Send an e-mail with subject "%s" from mailbox %s to %s. Its text: %s.';
   NotSent = 'The message was created as a draft (id %s) but could not be sent: %s';
   SentStatus = 'sent';
   SendRefused = 'Microsoft Graph did not accept the send request';
@@ -87,7 +87,10 @@ begin
   TMailSupport.RequireRecipients(Params.ToRecipients);
 
   const Recipients = TMailSupport.RecipientsText(Params.ToRecipients, Params.CcRecipients, Params.BccRecipients);
-  Result := Format(SummaryFormat, [Params.Subject, TMailSupport.MailboxLabel(Mailbox), Recipients]);
+  const MailboxLabel = TMailSupport.MailboxLabel(Mailbox);
+  const Text = TMailSupport.Excerpt(Params.Body);
+
+  Result := Format(SummaryFormat, [Params.Subject, MailboxLabel, Recipients, Text]);
 end;
 
 function TMailSendTool.Run(const Params: TMailSendParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TMailActionResponse;

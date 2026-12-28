@@ -46,6 +46,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.Types,
   System.DateUtils,
   MicrosoftMcp.Tools.Exceptions,
   MicrosoftMcp.Tools.Calendar.Time,
@@ -55,12 +56,14 @@ const
   DaysBack = 30;
   DaysAhead = 90;
   MaximumEvents = 100;
+  MaximumDays = 366;
 
 resourcestring
   ToolDescription = 'Searches the events of a mailbox calendar by text in the subject or body, within a period (default: 30 days back to ' +
-                    '90 days ahead). Returns at most 100 events. Times in the answer are ISO 8601 UTC.';
+                    '90 days ahead) of at most 366 days. Returns at most 100 events. Times in the answer are ISO 8601 UTC.';
   QueryRequired = 'The parameter "query" is required.';
   RangeReversed = 'The parameter "end" must be later than "start".';
+  RangeTooLongFormat = 'The period between "start" and "end" may span at most %d days. Search a longer period in several calls.';
 
 { TCalendarSearchTool }
 
@@ -92,6 +95,12 @@ begin
   const IsReversed = (Finish <= Start);
   if IsReversed then
     raise EToolArgumentError.Create(RangeReversed);
+
+  // The search reads every event of the period, so the period bounds the work of one call.
+  const LatestFinish = IncDay(Start, MaximumDays);
+  const IsTooLong = (CompareDateTime(Finish, LatestFinish) = GreaterThanValue);
+  if IsTooLong then
+    raise EToolArgumentError.CreateFmt(RangeTooLongFormat, [MaximumDays]);
 
   const Found = TCalendarSupport.Client(Graph).SearchEvents(Params.Query, Start, Finish, TCalendarTime.Utc, True);
 

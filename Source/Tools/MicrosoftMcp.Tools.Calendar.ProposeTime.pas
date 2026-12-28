@@ -54,7 +54,7 @@ uses
 resourcestring
   ToolDescription = 'Proposes another time for an invitation: the organizer gets a tentative response with the new time. It needs ' +
                     'confirmation: the first call returns a summary and a confirmation_token.';
-  SummaryFormat = 'Propose %s instead of the current time for the event %s in mailbox %s; the organizer receives the proposal.';
+  SummaryFormat = 'Propose %s instead of the current time for the event %s in mailbox %s; the organizer receives the proposal%s.';
   ProposedStatus = 'proposal sent to the organizer';
 
 { TCalendarProposeTimeTool }
@@ -73,7 +73,11 @@ begin
   const Moment = TCalendarTime.Resolve(Params.StartTime, Params.EndTime, '', True);
   const Event = TCalendarSupport.LoadEvent(FServices.GraphClients, Mailbox, Params.EventId);
 
-  Result := Format(SummaryFormat, [Moment.Describe, TCalendarSupport.EventText(Event), TMailSupport.MailboxLabel(Mailbox)]);
+  const EventText = TCalendarSupport.EventText(Event);
+  const MailboxLabel = TMailSupport.MailboxLabel(Mailbox);
+  const Comment = TMailSupport.CommentText(Params.Comment);
+
+  Result := Format(SummaryFormat, [Moment.Describe, EventText, MailboxLabel, Comment]);
 end;
 
 function TCalendarProposeTimeTool.Run(const Params: TCalendarProposeTimeParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarActionResponse;

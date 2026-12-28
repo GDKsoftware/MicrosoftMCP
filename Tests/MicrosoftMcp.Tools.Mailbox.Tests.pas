@@ -62,6 +62,12 @@ type
     procedure AddSharedMailboxWithoutAddressGivesClearError;
 
     [Test]
+    procedure AddSharedMailboxWithInvalidAddressIsRefused;
+
+    [Test]
+    procedure AddWithInvalidDisplayNameIsRefused;
+
+    [Test]
     procedure AddWithInvalidOrTakenSlugGivesClearError;
 
     [Test]
@@ -69,6 +75,12 @@ type
 
     [Test]
     procedure RenameChangesSlugAndDisplayName;
+
+    [Test]
+    procedure RenameAcceptsDisplayNameOfTheMaximumLength;
+
+    [Test]
+    procedure RenameWithInvalidDisplayNameIsRefused;
 
     [Test]
     procedure RenameToTakenSlugGivesClearError;
@@ -116,7 +128,8 @@ const
   PrivateUpn = 'kees@outlook.example.test';
   AccountPage = 'https://auth.example.test/account';
   InboxJson = '{"id":"inbox"}';
-  AccessDeniedJson = '{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}';
+  MaxDisplayNameLength = 100;
+  AccessDeniedJson ='{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}';
 
 { TMailboxToolsTests }
 
@@ -352,6 +365,44 @@ begin
   end;
 end;
 
+procedure TMailboxToolsTests.AddSharedMailboxWithInvalidAddressIsRefused;
+begin
+  FTransport.Respond(200, InboxJson);
+  const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
+  const Addresses: TArray<string> = ['sales@gdk.example.test\r\nX-Other: 1', '..', 'sales', 'sales@gdk.example.test/inbox'];
+
+  for var Address in Addresses do
+  begin
+    const CallResult = Call(Tool, Format('{"account":"%s","kind":"shared","address":"%s","slug":"sales"}', [WorkKey, Address]));
+    try
+      Assert.IsTrue(TToolCall.IsError(CallResult), Address);
+      Assert.Contains(TToolCall.Text(CallResult), 'not an e-mail address');
+    finally
+      CallResult.Free;
+    end;
+  end;
+
+  Assert.AreEqual('', StoredSlugs);
+  Assert.AreEqual(0, FTransport.RequestCount, 'An invalid address must not reach Graph');
+end;
+
+procedure TMailboxToolsTests.AddWithInvalidDisplayNameIsRefused;
+begin
+  FTransport.Respond(200, InboxJson);
+  const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
+  const TooLong = StringOfChar('a', MaxDisplayNameLength + 1);
+
+  const CallResult = Call(Tool, Format('{"account":"%s","kind":"own","display_name":"%s"}', [WorkKey, TooLong]));
+  try
+    Assert.IsTrue(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.Contains(TToolCall.Text(CallResult), 'display name');
+    Assert.AreEqual('', StoredSlugs);
+    Assert.AreEqual(0, FTransport.RequestCount);
+  finally
+    CallResult.Free;
+  end;
+end;
+
 procedure TMailboxToolsTests.AddWithInvalidOrTakenSlugGivesClearError;
 begin
   AddMailbox('gdk', WorkKey, TMailboxKind.Own, '');
@@ -407,6 +458,48 @@ begin
     Assert.AreEqual('werk', TToolCall.Structured(CallResult).GetValue<string>('mailbox.slug'));
   finally
     CallResult.Free;
+  end;
+end;
+
+procedure TMailboxToolsTests.RenameAcceptsDisplayNameOfTheMaximumLength;
+begin
+  AddMailbox('gdk', WorkKey, TMailboxKind.Own, '');
+  const Tool: IMCPTool = TMailboxRenameTool.Create(FServices);
+  const Longest = StringOfChar('a', MaxDisplayNameLength);
+
+  const CallResult = Call(Tool, Format('{"mailbox":"gdk","display_name":"%s"}', [Longest]));
+  try
+    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
+
+    var Stored: TMailbox;
+    Assert.IsTrue(FMailboxes.TryGet(Kees, 'gdk', Stored));
+    Assert.AreEqual(Longest, Stored.DisplayName);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailboxToolsTests.RenameWithInvalidDisplayNameIsRefused;
+begin
+  AddMailbox('gdk', WorkKey, TMailboxKind.Own, '');
+  const Tool: IMCPTool = TMailboxRenameTool.Create(FServices);
+  const TooLong = StringOfChar('a', MaxDisplayNameLength + 1);
+
+  const TooLongResult = Call(Tool, Format('{"mailbox":"gdk","display_name":"%s"}', [TooLong]));
+  const TwoLinesResult = Call(Tool, '{"mailbox":"gdk","display_name":"Work\nsecond line"}');
+  try
+    Assert.IsTrue(TToolCall.IsError(TooLongResult), TooLongResult.ToJSON);
+    Assert.Contains(TToolCall.Text(TooLongResult), 'display name');
+
+    Assert.IsTrue(TToolCall.IsError(TwoLinesResult), TwoLinesResult.ToJSON);
+    Assert.Contains(TToolCall.Text(TwoLinesResult), 'display name');
+
+    var Stored: TMailbox;
+    Assert.IsTrue(FMailboxes.TryGet(Kees, 'gdk', Stored));
+    Assert.AreEqual('Mailbox gdk', Stored.DisplayName);
+  finally
+    TwoLinesResult.Free;
+    TooLongResult.Free;
   end;
 end;
 
