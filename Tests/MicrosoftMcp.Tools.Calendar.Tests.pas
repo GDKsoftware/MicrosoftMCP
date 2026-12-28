@@ -52,6 +52,12 @@ type
     procedure SearchFindsEventsBySubject;
 
     [Test]
+    procedure SearchAcceptsThePeriodOfTheMaximumLength;
+
+    [Test]
+    procedure SearchRefusesPeriodPastTheMaximumLength;
+
+    [Test]
     procedure GetReturnsAttendeesAndBody;
 
     [Test]
@@ -59,6 +65,9 @@ type
 
     [Test]
     procedure CreateWithAttendeesNeedsConfirmation;
+
+    [Test]
+    procedure CreateSummaryShowsTheDescription;
 
     [Test]
     procedure CreateConvertsOffsetToUtc;
@@ -320,6 +329,44 @@ begin
   end;
 end;
 
+procedure TCalendarToolsTests.SearchAcceptsThePeriodOfTheMaximumLength;
+begin
+  FTransport.Respond(200, '{"value":[' + EventWithAttendees + ']}');
+  const Tool: IMCPTool = TCalendarSearchTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","query":"planning","start":"2026-01-01T09:30:00Z","end":"2027-01-02T09:30:00Z"}');
+  try
+    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.AreEqual('e1', TToolCall.Structured(CallResult).GetValue<string>('events[0].id'));
+    Assert.AreEqual(1, FTransport.RequestCount);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.SearchRefusesPeriodPastTheMaximumLength;
+begin
+  FTransport.Respond(200, '{"value":[' + EventWithAttendees + ']}');
+  const Tool: IMCPTool = TCalendarSearchTool.Create(FServices);
+
+  const OneMinutePast = Call(Tool, '{"mailbox":"gdk","query":"planning","start":"2026-01-01T09:30:00Z","end":"2027-01-02T09:31:00Z"}');
+  const TenYears = Call(Tool, '{"mailbox":"gdk","query":"planning","start":"2020-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z"}');
+  const OpenEnd = Call(Tool, '{"mailbox":"gdk","query":"planning","start":"2000-01-01T00:00:00Z"}');
+  try
+    Assert.IsTrue(TToolCall.IsError(OneMinutePast), OneMinutePast.ToJSON);
+    Assert.Contains(TToolCall.Text(OneMinutePast), 'at most 366 days');
+
+    Assert.IsTrue(TToolCall.IsError(TenYears), TenYears.ToJSON);
+    Assert.IsTrue(TToolCall.IsError(OpenEnd), OpenEnd.ToJSON);
+
+    Assert.AreEqual(0, FTransport.RequestCount, 'A period that is too long must not reach Graph');
+  finally
+    OpenEnd.Free;
+    TenYears.Free;
+    OneMinutePast.Free;
+  end;
+end;
+
 procedure TCalendarToolsTests.GetReturnsAttendeesAndBody;
 begin
   FTransport.Respond(200, EventWithAttendees);
@@ -386,6 +433,22 @@ begin
     end;
   finally
     SecondAnswer.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.CreateSummaryShowsTheDescription;
+begin
+  const Tool: IMCPTool = TCalendarCreateTool.Create(FServices);
+  const WithDescription = CreateWithAttendees.TrimRight(['}']) + ',"body":"Bring the <b>numbers</b>"}';
+
+  const DescribedAnswer = Call(Tool, WithDescription);
+  const PlainAnswer = Call(Tool, CreateWithAttendees);
+  try
+    Assert.Contains(TToolCall.Structured(DescribedAnswer).GetValue<string>('summary'), 'Its description: "Bring the <b>numbers</b>".');
+    Assert.Contains(TToolCall.Structured(PlainAnswer).GetValue<string>('summary'), 'Its description: (empty).');
+  finally
+    PlainAnswer.Free;
+    DescribedAnswer.Free;
   end;
 end;
 
@@ -703,6 +766,7 @@ begin
   try
     AssertNeedsConfirmation(FirstAnswer);
     Assert.Contains(TToolCall.Structured(FirstAnswer).GetValue<string>('summary'), '2026-11-21T10:00:00Z to 2026-11-21T11:00:00Z');
+    Assert.Contains(TToolCall.Structured(FirstAnswer).GetValue<string>('summary'), 'receives the proposal with the comment "Busy then".');
     Assert.AreEqual(0, CountRequests('POST'));
   finally
     FirstAnswer.Free;

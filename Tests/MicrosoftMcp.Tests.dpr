@@ -12,6 +12,8 @@ uses
   MicrosoftMcp.Server.Composition.Tests in 'MicrosoftMcp.Server.Composition.Tests.pas',
   MicrosoftMcp.Server.Maintenance.Tests in 'MicrosoftMcp.Server.Maintenance.Tests.pas',
   MicrosoftMcp.Mailbox.Slug.Tests in 'MicrosoftMcp.Mailbox.Slug.Tests.pas',
+  MicrosoftMcp.Mailbox.Address.Tests in 'MicrosoftMcp.Mailbox.Address.Tests.pas',
+  MicrosoftMcp.Mailbox.DisplayName.Tests in 'MicrosoftMcp.Mailbox.DisplayName.Tests.pas',
   MicrosoftMcp.Mailbox.Store.Contract.Tests in 'MicrosoftMcp.Mailbox.Store.Contract.Tests.pas',
   MicrosoftMcp.Mailbox.Store.Memory.Tests in 'MicrosoftMcp.Mailbox.Store.Memory.Tests.pas',
   MicrosoftMcp.Tests.Postgres in 'MicrosoftMcp.Tests.Postgres.pas',

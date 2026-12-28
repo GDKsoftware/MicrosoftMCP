@@ -12,6 +12,7 @@ Every tool except `list_accounts`, `list_mailboxes` and `mailbox_add` takes a re
 
 - A user links one or more Microsoft accounts on the account page of the auth server. `list_accounts` shows them. Only work or school accounts (Microsoft Entra ID) can be linked; personal Microsoft accounts (Outlook.com, Hotmail, Live) are not supported, because the auth server signs in through the `organizations` endpoint. A tenant that restricts user consent needs an administrator to grant consent to the app first.
 - `mailbox_add` gives a mailbox a short name (`^[a-z0-9][a-z0-9-]{0,31}$`, unique per user). It is either the own mailbox of a linked account, or a shared mailbox (an address) that the account has FullAccess to. The own mailbox of an account is usually added once per account, for example `work` and `private` for the mailboxes of two tenants.
+- The address of a shared mailbox must be an e-mail address in ASCII (`name@example.com`, at most 254 characters); anything else is refused before a request goes to Microsoft Graph. A display name is one line of at most 100 characters.
 - `list_mailboxes` lists the short names, their display names and kind, and marks mailboxes whose account was unlinked or needs to be reconnected. `mailbox_rename` and `mailbox_remove` manage them. Removing a mailbox only removes the short name; nothing in Microsoft 365 changes.
 - An unknown short name gives an error that lists the short names the user has. A short name of another user is unknown, never the mail of that user.
 - The user comes from the validated token, never from a parameter.
@@ -20,7 +21,7 @@ Every tool except `list_accounts`, `list_mailboxes` and `mailbox_add` takes a re
 
 ## Tools
 
-Tools marked with `*` need confirmation: the first call returns a summary and a `confirmation_token`; the same call with that token carries it out. A token works once, for one user, one tool and the same arguments, and expires after ten minutes. Read-only tools are annotated as such; tools that delete or reach other people are annotated destructive and open-world.
+Tools marked with `*` need confirmation: the first call returns a summary and a `confirmation_token`; the same call with that token carries it out. A token works once, for one user, one tool and the same arguments, and expires after ten minutes. The summary names the mailbox and the recipients, and quotes the text that goes out (the body of `mail_send`, the comment of `mail_forward` and `calendar_propose_time`, the description of an invitation); past 300 characters it shows the start and the full length. Read-only tools are annotated as such; tools that delete or reach other people are annotated destructive and open-world.
 
 | Area | Tools |
 |------|-------|
@@ -35,6 +36,8 @@ Tools marked with `*` need confirmation: the first call returns a summary and a 
 `calendar_create` and `calendar_update` only need confirmation when the event has attendees, because then invitations or updates reach other people.
 
 `calendar_respond` and `calendar_respond_many` only need confirmation when the answer is sent to the organizer (`send_response` true). With `send_response` false the answer is only recorded in the calendar; use that for an invitation whose organizer requested no response, because Microsoft refuses a sent answer then. A comment only goes with a sent answer. `calendar_respond_many` answers up to 50 invitations in one call, records by default and asks one confirmation for all events when the answers are sent; it reports the result per event.
+
+`calendar_search` reads every event of the period it searches, so one call covers at most 366 days; search a longer period in several calls.
 
 ## Requirements
 
@@ -160,7 +163,9 @@ On Debian or Ubuntu: `sudo apt-get install -y libssl3 libcurl4 libpq5`.
 ## Security notes
 
 - Mail, calendar and file content, subjects, addresses and tokens are never written to the log. One exception: when Microsoft Graph refuses a request, the log gets its status, error code, request-id and the error text of Graph, shortened to 300 characters. That text explains the cause, such as an organizer that requested no response, and can in rare cases quote part of the request. The client only gets the status and the error code.
-- Anything that sends, deletes or reaches other people goes through the two-step confirmation described above. A token cannot be reused, used for other arguments, by another user or after it expired; a rejected attempt does not carry out the action.
+- The tools marked with `*` go through the two-step confirmation described above: sending mail, deleting a message, an event, a contact or a file, removing a mailbox, and calendar actions that reach other people. A token cannot be reused, used for other arguments, by another user or after it expired; a rejected attempt does not carry out the action.
+- The confirmation guards against a mistaken call; it is not proof that a person approved. Both calls come from the MCP client, and the server cannot see whether the user read the summary. Whether a person is asked depends on the client, so use a client that asks the user before it calls a tool. Mail, invitations, file names and pages are written by other people and can hold text that steers an assistant.
+- The other changing tools act on the first call. Among them: `mail_delete_draft` deletes a draft permanently, `mail_update_draft` changes the recipients and text of a draft, `onedrive_upload` with `overwrite` true replaces an existing file, `onedrive_move` moves or renames a file or folder, `contacts_update` changes a contact, its e-mail address included, `mailbox_add` and `mailbox_rename` change which mailbox a short name stands for, and `calendar_respond` and `calendar_respond_many` with `send_response` false record an answer, a decline included.
 - `mail_move` refuses the well-known folders `deleteditems` and `recoverableitems*` and points to `mail_delete`, which asks for confirmation. A folder id that happens to be the Deleted Items folder is not recognised and is still accepted, so a move by folder id can delete a message without confirmation.
 - Graph errors are translated into messages that say what to do (reconnect the account, grant FullAccess, retry later).
 - Users are authenticated only through the auth server: every request needs a token issued for this server's resource URI. Microsoft refresh tokens stay in the auth server; this server only handles short-lived access tokens.

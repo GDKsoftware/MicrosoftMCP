@@ -76,6 +76,12 @@ type
     procedure SendWithoutTokenDoesNotCallGraph;
 
     [Test]
+    procedure SendSummaryShowsTheText;
+
+    [Test]
+    procedure SendSummaryShortensLongText;
+
+    [Test]
     procedure SendWithTokenCreatesAndSendsDraft;
 
     [Test]
@@ -98,6 +104,9 @@ type
 
     [Test]
     procedure ForwardSummaryNamesMailboxAndRecipients;
+
+    [Test]
+    procedure ForwardSummaryShowsCommentAndAttachments;
 
     [Test]
     procedure DeleteMovesToDeletedItems;
@@ -473,6 +482,41 @@ begin
   end;
 end;
 
+procedure TMailToolsTests.SendSummaryShowsTheText;
+begin
+  const Tool: IMCPTool = TMailSendTool.Create(FServices);
+
+  const WithText = Call(Tool, '{"mailbox":"gdk","to":["a@x.example.test"],"subject":"Offer","body":"Dear Anna"}');
+  const WithoutText = Call(Tool, '{"mailbox":"gdk","to":["a@x.example.test"],"subject":"Offer","body":""}');
+  try
+    Assert.Contains(TToolCall.Structured(WithText).GetValue<string>('summary'), 'Its text: "Dear Anna".');
+    Assert.Contains(TToolCall.Structured(WithoutText).GetValue<string>('summary'), 'Its text: (empty).');
+  finally
+    WithoutText.Free;
+    WithText.Free;
+  end;
+end;
+
+procedure TMailToolsTests.SendSummaryShortensLongText;
+begin
+  const Tool: IMCPTool = TMailSendTool.Create(FServices);
+  const LongestWhole = StringOfChar('a', 300);
+  const LongText = StringOfChar('a', 300) + StringOfChar('b', 700);
+
+  const WholeResult = Call(Tool, Format('{"mailbox":"gdk","to":["a@x.example.test"],"subject":"Offer","body":"%s"}', [LongestWhole]));
+  const ShortenedResult = Call(Tool, Format('{"mailbox":"gdk","to":["a@x.example.test"],"subject":"Offer","body":"%s"}', [LongText]));
+  try
+    Assert.Contains(TToolCall.Structured(WholeResult).GetValue<string>('summary'), Format('"%s".', [LongestWhole]));
+
+    const Summary = TToolCall.Structured(ShortenedResult).GetValue<string>('summary');
+    Assert.Contains(Summary, Format('"%s..." (the first 300 of 1000 characters)', [LongestWhole]));
+    Assert.DoesNotContain(Summary, 'bbb');
+  finally
+    ShortenedResult.Free;
+    WholeResult.Free;
+  end;
+end;
+
 procedure TMailToolsTests.SendWithTokenCreatesAndSendsDraft;
 begin
   FTransport.Respond(200, SignatureNone);
@@ -616,6 +660,27 @@ begin
     Assert.AreEqual(1, FTransport.RequestCount, 'Nothing is forwarded before the confirmation');
   finally
     CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.ForwardSummaryShowsCommentAndAttachments;
+begin
+  FTransport.Respond(200, MessageJson);
+  FTransport.Respond(200, MessageJson.Replace('"hasAttachments":true', '"hasAttachments":false'));
+  const Tool: IMCPTool = TMailForwardTool.Create(FServices);
+
+  const WithBoth = Call(Tool, '{"mailbox":"gdk","message_id":"m1","to":["boss@x.example.test"],"comment":"FYI"}');
+  const WithNeither = Call(Tool, '{"mailbox":"gdk","message_id":"m1","to":["boss@x.example.test"]}');
+  try
+    const SummaryWithBoth = TToolCall.Structured(WithBoth).GetValue<string>('summary');
+    Assert.Contains(SummaryWithBoth, 'to boss@x.example.test with the comment "FYI".');
+    Assert.Contains(SummaryWithBoth, 'attachments of the message go along');
+
+    const SummaryWithNeither = TToolCall.Structured(WithNeither).GetValue<string>('summary');
+    Assert.EndsWith('to boss@x.example.test.', SummaryWithNeither);
+  finally
+    WithNeither.Free;
+    WithBoth.Free;
   end;
 end;
 

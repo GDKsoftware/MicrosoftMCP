@@ -35,7 +35,7 @@ type
 
     [Optional]
     [SchemaName('display_name')]
-    [SchemaDescription('Name shown to the user; leave empty for the name of the account or the address')]
+    [SchemaDescription('Name shown to the user: one line of at most 100 characters; leave empty for the name of the account or the address')]
     property DisplayName: string read FDisplayName write FDisplayName;
   end;
 

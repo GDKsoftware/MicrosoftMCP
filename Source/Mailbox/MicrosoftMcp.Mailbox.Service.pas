@@ -32,6 +32,7 @@ type
     function SuggestedSlug(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address: string): string;
     function GetAccessToken(const UserId: string; const Account: TRemoteAccount): string;
     procedure GuardAddress(const Kind: TMailboxKind; const Address: string);
+    procedure GuardDisplayName(const DisplayName: string);
     procedure GuardSlugValid(const Slug: string);
     procedure GuardSlugFree(const UserId, Slug: string);
     procedure GuardAccessible(const Mailbox: TMailbox; const AccessToken: string);
@@ -57,6 +58,8 @@ uses
   System.DateUtils,
   MCPAuth.Client.UpstreamAccounts.Exceptions,
   MicrosoftMcp.Mailbox.Exceptions,
+  MicrosoftMcp.Mailbox.Address,
+  MicrosoftMcp.Mailbox.DisplayName,
   MicrosoftMcp.Mailbox.Slug;
 
 const
@@ -76,6 +79,8 @@ resourcestring
   ReconnectFormat = 'The Microsoft account "%s" needs to be reconnected (reason: %s). Ask the user to reconnect it on the account page: %s';
   UnknownReason = 'unknown';
   AddressMissing = 'A shared mailbox needs its e-mail address: pass the parameter address.';
+  AddressInvalid = 'The parameter address is not an e-mail address. Pass the address of the shared mailbox, for example sales@example.com.';
+  InvalidDisplayNameFormat = 'The display name is not valid: use one line of at most %d characters.';
   InvalidSlugFormat = 'The short name "%s" is not valid: use 1 to 32 lowercase letters, digits and "-", starting with a letter or digit, for example "%s".';
   SlugTakenFormat = 'The short name "%s" is already used by another mailbox of this user. Choose another one, for example "%s".';
   NothingToRename = 'Pass a new short name (new_slug), a new display name (display_name) or both.';
@@ -286,6 +291,7 @@ begin
     raise EMailboxAccountUnknown.CreateFmt(UnknownAccountFormat, [AccountKey, DescribeAccounts(Accounts), FAccountPageUrl]);
 
   GuardAddress(Kind, Address);
+  GuardDisplayName(DisplayName);
 
   Result := NewMailbox(UserId, Account, Kind, Address, Slug, DisplayName);
   GuardSlugValid(Result.Slug);
@@ -299,9 +305,23 @@ end;
 
 procedure TMailboxService.GuardAddress(const Kind: TMailboxKind; const Address: string);
 begin
-  const IsSharedWithoutAddress = ((Kind = TMailboxKind.Shared) and Address.Trim.IsEmpty);
-  if IsSharedWithoutAddress then
+  const IsShared = (Kind = TMailboxKind.Shared);
+  if not IsShared then
+    Exit;
+
+  const TrimmedAddress = Address.Trim;
+  if TrimmedAddress.IsEmpty then
     raise EMailboxInvalidInput.Create(AddressMissing);
+
+  if not TMailboxAddress.IsValid(TrimmedAddress) then
+    raise EMailboxInvalidInput.Create(AddressInvalid);
+end;
+
+procedure TMailboxService.GuardDisplayName(const DisplayName: string);
+begin
+  const TrimmedName = DisplayName.Trim;
+  if not TMailboxDisplayName.IsValid(TrimmedName) then
+    raise EMailboxInvalidInput.CreateFmt(InvalidDisplayNameFormat, [TMailboxDisplayName.MaxLength]);
 end;
 
 function TMailboxService.NewMailbox(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
@@ -384,6 +404,8 @@ begin
   const HasChange = (not NewSlug.IsEmpty or not DisplayName.Trim.IsEmpty);
   if not HasChange then
     raise EMailboxInvalidInput.Create(NothingToRename);
+
+  GuardDisplayName(DisplayName);
 
   Result := Get(UserId, Slug);
 

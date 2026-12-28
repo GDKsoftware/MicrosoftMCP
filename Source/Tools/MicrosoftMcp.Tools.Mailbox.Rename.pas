@@ -24,7 +24,7 @@ type
 
     [Optional]
     [SchemaName('display_name')]
-    [SchemaDescription('New display name; leave empty to keep it')]
+    [SchemaDescription('New display name: one line of at most 100 characters; leave empty to keep it')]
     property DisplayName: string read FDisplayName write FDisplayName;
   end;
 
