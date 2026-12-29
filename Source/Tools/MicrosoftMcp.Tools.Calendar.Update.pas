@@ -83,7 +83,7 @@ uses
 
 resourcestring
   ToolDescription = 'Changes an event in a mailbox calendar; only the fields you give are changed. When the event has attendees (or you add ' +
-                    'some) they are notified, which needs confirmation: the first call returns a summary and a confirmation_token.';
+                    'some) they are notified, which needs confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Change the event %s in mailbox %s. Attendees: %s. Changes: %s.';
   NothingToChange = 'Give at least one field to change: subject, start, end, location, attendees or is_online_meeting.';
   SubjectChange = 'subject becomes "%s"';

@@ -53,7 +53,7 @@ uses
 
 resourcestring
   ToolDescription = 'Proposes another time for an invitation: the organizer gets a tentative response with the new time. It needs ' +
-                    'confirmation: the first call returns a summary and a confirmation_token.';
+                    'confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Propose %s instead of the current time for the event %s in mailbox %s; the organizer receives the proposal%s.';
   ProposedStatus = 'proposal sent to the organizer';
 

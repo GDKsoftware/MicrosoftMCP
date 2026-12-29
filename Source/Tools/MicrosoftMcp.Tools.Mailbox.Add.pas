@@ -9,7 +9,7 @@ uses
   MicrosoftMcp.Tools.Services.Interfaces;
 
 type
-  TMailboxAddParams = class
+  TMailboxAddParams = class(TConfirmableUserToolParams)
   private
     FAccount: string;
     FKind: string;
@@ -47,8 +47,11 @@ type
     property Mailbox: TMailboxItem read FMailbox write FMailbox;
   end;
 
-  TMailboxAddTool = class(TMicrosoftUserTool<TMailboxAddParams, TMailboxChangeResponse>)
+  // Adding a shared mailbox needs confirmation: from then on the tools work on the mail of that mailbox.
+  TMailboxAddTool = class(TConfirmedMicrosoftUserTool<TMailboxAddParams, TMailboxChangeResponse>)
   protected
+    function NeedsConfirmation(const Params: TMailboxAddParams): Boolean; override;
+    function Summarize(const Params: TMailboxAddParams; const UserId: string): string; override;
     function Run(const Params: TMailboxAddParams; const UserId: string): TMailboxChangeResponse; override;
 
   public
@@ -60,12 +63,16 @@ type
 implementation
 
 uses
+  System.SysUtils,
   MicrosoftMcp.Mailbox.Types,
   MicrosoftMcp.Mailbox.Service.Interfaces;
 
 resourcestring
   ToolDescription = 'Adds a mailbox under a short name: the own mailbox of a linked account, or a shared mailbox reached through one. ' +
-                    'The server first checks that it can read the inbox and refuses the mailbox when it cannot.';
+                    'The server first checks that it can read the inbox and refuses the mailbox when it cannot. ' +
+                    'A shared mailbox needs confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
+  SummaryFormat = 'Add the shared mailbox %s under the short name "%s" (shown as "%s"), reached through account %s. ' +
+                  'The mail, calendar and contact tools then work on that mailbox.';
 
 { TMailboxAddTool }
 
@@ -76,6 +83,22 @@ begin
   FName := ToolName;
   FDescription := ToolDescription;
   MarkChanging(False, False);
+end;
+
+function TMailboxAddTool.NeedsConfirmation(const Params: TMailboxAddParams): Boolean;
+begin
+  const Kind = TMailboxKind.Parse(Params.Kind);
+
+  Result := (Kind = TMailboxKind.Shared);
+end;
+
+function TMailboxAddTool.Summarize(const Params: TMailboxAddParams; const UserId: string): string;
+begin
+  const Account = FServices.Mailboxes.GetAccount(UserId, Params.Account);
+  const Kind = TMailboxKind.Parse(Params.Kind);
+  const Mailbox = FServices.Mailboxes.PreviewAdd(UserId, Account.Key, Kind, Params.Address, Params.Slug, Params.DisplayName);
+
+  Result := Format(SummaryFormat, [Mailbox.Address, Mailbox.Slug, Mailbox.DisplayName, Account.UserName]);
 end;
 
 function TMailboxAddTool.Run(const Params: TMailboxAddParams; const UserId: string): TMailboxChangeResponse;

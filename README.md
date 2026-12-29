@@ -21,21 +21,32 @@ Every tool except `list_accounts`, `list_mailboxes` and `mailbox_add` takes a re
 
 ## Tools
 
-Tools marked with `*` need confirmation: the first call returns a summary and a `confirmation_token`; the same call with that token carries it out. A token works once, for one user, one tool and the same arguments, and expires after ten minutes. The summary names the mailbox and the recipients, and quotes the text that goes out (the body of `mail_send`, the comment of `mail_forward` and `calendar_propose_time`, the description of an invitation); past 300 characters it shows the start and the full length. Read-only tools are annotated as such; tools that delete or reach other people are annotated destructive and open-world.
+Tools marked with `*` need confirmation. The server writes a summary of what the call does and carries it out only after an approval of that summary. How the approval is given depends on the client:
+
+- A client that can show a question to its user (it sends the `elicitation` capability with the request) gets the summary as a question with one checkbox, `confirm`. Only an answer that accepts with `confirm` checked carries the call out. A decline, a closed question, an unchecked box or an answer the server cannot read carries nothing out, and the result says so. A `confirmation_token` among the arguments is ignored for such a client.
+- Any other client gets the summary and a `confirmation_token` as the result of the first call; the same call with that token carries it out.
+
+Either way an approval works once, for one user, one tool and the same arguments, and expires after ten minutes. The summary names the mailbox and the recipients, and quotes the text that goes out (the body of `mail_send`, the comment of `mail_forward` and `calendar_propose_time`, the description of an invitation); past 300 characters it shows the start and the full length. Read-only tools are annotated as such; tools that delete or reach other people are annotated destructive and open-world.
 
 | Area | Tools |
 |------|-------|
-| Mailboxes | `list_accounts`, `list_mailboxes`, `mailbox_add`, `mailbox_rename`, `mailbox_remove`* |
-| Mail | `mail_search`, `mail_list`, `mail_read`, `mail_list_folders`, `mail_list_attachments`, `mail_get_attachment`, `mail_get_signature`, `mail_create_draft`, `mail_update_draft`, `mail_create_reply_draft`, `mail_create_forward_draft`, `mail_delete_draft`, `mail_send_draft`*, `mail_send`*, `mail_forward`*, `mail_move`, `mail_mark_read`, `mail_delete`* |
+| Mailboxes | `list_accounts`, `list_mailboxes`, `mailbox_add`*, `mailbox_rename`, `mailbox_remove`* |
+| Mail | `mail_search`, `mail_list`, `mail_read`, `mail_list_folders`, `mail_list_attachments`, `mail_get_attachment`, `mail_get_signature`, `mail_create_draft`, `mail_update_draft`, `mail_create_reply_draft`, `mail_create_forward_draft`, `mail_delete_draft`*, `mail_send_draft`*, `mail_send`*, `mail_forward`*, `mail_move`, `mail_mark_read`, `mail_delete`* |
 | Calendar | `calendar_list`, `calendar_search`, `calendar_get`, `calendar_create`*, `calendar_update`*, `calendar_delete`*, `calendar_respond`*, `calendar_respond_many`*, `calendar_propose_time`*, `calendar_availability` |
-| Contacts | `contacts_search`, `contacts_get`, `contacts_create`, `contacts_update`, `contacts_delete`* |
+| Contacts | `contacts_search`, `contacts_get`, `contacts_create`, `contacts_update`*, `contacts_delete`* |
 | People | `people_search`, `people_relevant` |
 | SharePoint | `sharepoint_search_sites`, `sharepoint_list_files`, `sharepoint_search_files`, `sharepoint_read_file`, `sharepoint_list_pages`, `sharepoint_read_page` |
-| OneDrive | `onedrive_list`, `onedrive_read`, `onedrive_upload`, `onedrive_create_folder`, `onedrive_move`, `onedrive_delete`* |
+| OneDrive | `onedrive_list`, `onedrive_read`, `onedrive_upload`*, `onedrive_create_folder`, `onedrive_move`*, `onedrive_delete`* |
 
-`calendar_create` and `calendar_update` only need confirmation when the event has attendees, because then invitations or updates reach other people.
+Some of the marked tools only need confirmation in the case that changes something for other people or loses something:
 
-`calendar_respond` and `calendar_respond_many` only need confirmation when the answer is sent to the organizer (`send_response` true). With `send_response` false the answer is only recorded in the calendar; use that for an invitation whose organizer requested no response, because Microsoft refuses a sent answer then. A comment only goes with a sent answer. `calendar_respond_many` answers up to 50 invitations in one call, records by default and asks one confirmation for all events when the answers are sent; it reports the result per event.
+- `calendar_create` and `calendar_update` when the event has attendees, because then invitations or updates reach other people.
+- `calendar_respond` and `calendar_respond_many` when the answer is sent to the organizer (`send_response` true), and when an invitation is declined without sending. Accepting or tentatively accepting with `send_response` false is carried out on the first call.
+- `mailbox_add` for a shared mailbox. The own mailbox of a linked account is added on the first call.
+- `contacts_update` when the e-mail address of the contact changes. The summary names the contact, the address it has and the address it gets.
+- `onedrive_upload` when `overwrite` is true and a file exists at the path. The summary names the file, its size and when it was last modified. An upload to a free path is carried out on the first call.
+
+With `send_response` false `calendar_respond` and `calendar_respond_many` only record the answer in the calendar; use that for an invitation whose organizer requested no response, because Microsoft refuses a sent answer then. A comment only goes with a sent answer. `calendar_respond_many` answers up to 50 invitations in one call, records by default and asks one confirmation for all events; it reports the result per event.
 
 `calendar_search` reads every event of the period it searches, so one call covers at most 366 days; search a longer period in several calls.
 
@@ -67,7 +78,7 @@ or, in an existing clone, `git submodule update --init`. The nested submodules o
 | `MICROSOFTMCP_STORE` | `memory` | `memory` (everything is lost on restart; for development) or `postgres`. |
 | `MICROSOFTMCP_DB` | required with `postgres` | FireDAC connection string, for example `DriverID=PG;Server=127.0.0.1;Port=5432;Database=microsoftmcp;User_Name=microsoftmcp;Password=...`. |
 | `MICROSOFTMCP_MIGRATIONS` | `<exe folder>/migrations` | Folder that holds `postgres/NNNN_*.sql`. A build started from `bin/<platform>/<config>` finds the `migrations/` folder of the repository. |
-| `MICROSOFTMCP_REQUEST_STATE_KEY` | optional | Signing secret for the `requestState` tokens of the MCP library. No tool of this server uses them, so you can leave it empty: the program then generates a random key per process. Set the same value on every instance only when several instances serve the same clients. |
+| `MICROSOFTMCP_REQUEST_STATE_KEY` | optional | Signing secret for the `requestState` of the MCP library, which carries a confirmation question to the client and back. You can leave it empty: the program then generates a random key per process. |
 
 A configuration error stops the program at startup with a message that names the variable, never its value.
 
@@ -163,9 +174,10 @@ On Debian or Ubuntu: `sudo apt-get install -y libssl3 libcurl4 libpq5`.
 ## Security notes
 
 - Mail, calendar and file content, subjects, addresses and tokens are never written to the log. One exception: when Microsoft Graph refuses a request, the log gets its status, error code, request-id and the error text of Graph, shortened to 300 characters. That text explains the cause, such as an organizer that requested no response, and can in rare cases quote part of the request. The client only gets the status and the error code.
-- The tools marked with `*` go through the two-step confirmation described above: sending mail, deleting a message, an event, a contact or a file, removing a mailbox, and calendar actions that reach other people. A token cannot be reused, used for other arguments, by another user or after it expired; a rejected attempt does not carry out the action.
-- The confirmation guards against a mistaken call; it is not proof that a person approved. Both calls come from the MCP client, and the server cannot see whether the user read the summary. Whether a person is asked depends on the client, so use a client that asks the user before it calls a tool. Mail, invitations, file names and pages are written by other people and can hold text that steers an assistant.
-- The other changing tools act on the first call. Among them: `mail_delete_draft` deletes a draft permanently, `mail_update_draft` changes the recipients and text of a draft, `onedrive_upload` with `overwrite` true replaces an existing file, `onedrive_move` moves or renames a file or folder, `contacts_update` changes a contact, its e-mail address included, `mailbox_add` and `mailbox_rename` change which mailbox a short name stands for, and `calendar_respond` and `calendar_respond_many` with `send_response` false record an answer, a decline included.
+- The tools marked with `*` go through the confirmation described above: sending mail, deleting a message, a draft, an event, a contact or a file, replacing, moving or renaming a file, changing the e-mail address of a contact, adding a shared mailbox, removing a mailbox, and calendar actions that reach other people or decline an invitation. An approval cannot be reused, used for other arguments, by another user or after it expired; a rejected attempt does not carry out the action.
+- With a client that sends the `elicitation` capability the summary goes to the user as a question, and the assistant cannot approve by passing a token. The server still depends on the client: it cannot see whether the client showed the question to a person or answered it itself. With any other client both calls come from the client, so the confirmation guards against a mistaken call and is not proof that a person approved; use a client that asks the user before it calls a tool. Mail, invitations, file names and pages are written by other people and can hold text that steers an assistant.
+- A pending confirmation lives in the memory of the process that asked. The approval must reach the same process; after a restart, or on another instance, it does not count and the call starts over.
+- The other changing tools act on the first call. Among them: `mail_update_draft` changes the recipients and text of a draft, `contacts_update` changes the other fields of a contact, `mailbox_rename` gives a mailbox another short name, and `calendar_respond` and `calendar_respond_many` with `send_response` false record an accepted or tentative answer.
 - `mail_move` refuses the well-known folders `deleteditems` and `recoverableitems*` and points to `mail_delete`, which asks for confirmation. A folder id that happens to be the Deleted Items folder is not recognised and is still accepted, so a move by folder id can delete a message without confirmation.
 - Graph errors are translated into messages that say what to do (reconnect the account, grant FullAccess, retry later).
 - Users are authenticated only through the auth server: every request needs a token issued for this server's resource URI. Microsoft refresh tokens stay in the auth server; this server only handles short-lived access tokens.

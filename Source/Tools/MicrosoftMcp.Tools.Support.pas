@@ -43,8 +43,6 @@ type
     // object that the confirmation is about.
     class function ConfirmationHash(const Params: TObject; const Mailbox: TMailbox; const State: string): string; static;
 
-    class function ConfirmationValue(const Summary, Token: string; const IsEarlierTokenRejected: Boolean): TValue; static;
-
     // A query for $search="...": Microsoft365-4D puts it between double quotes without escaping, so a quote in the
     // query would end the phrase early and Graph answers 400.
     class function SearchPhrase(const Query: string): string; static;
@@ -69,11 +67,6 @@ uses
   MicrosoftMcp.Tools.Exceptions;
 
 const
-  ConfirmationRequiredMember = 'confirmation_required';
-  SummaryMember = 'summary';
-  ConfirmationTokenMember = 'confirmation_token';
-  NextStepMember = 'next_step';
-  NoteMember = 'note';
   // Starts with characters a parameter name cannot have, so it never collides with an argument.
   BindingMember = '$binding';
   AccountKeyMember = 'account_key';
@@ -91,10 +84,6 @@ const
 
 resourcestring
   NoUser = 'This tool needs a signed-in user, but the request carries none.';
-  NextStep = 'Nothing has been done yet. Show the summary to the user and ask for approval. Only after the user agrees, ' +
-             'call this tool again with exactly the same arguments plus confirmation_token. The token is valid for 10 minutes and works once.';
-  TokenRejected = 'The confirmation_token that was passed is not valid: it was used before (also when that attempt failed), ' +
-                  'expired, or was issued for other arguments or for an item that changed since. This is a new one.';
   NoResponse = 'The tool returned no response.';
   ToolFailedFormat = 'Tool %s failed: %s';
   GraphFailedFormat = 'Tool %s: Microsoft Graph refused the request: %s';
@@ -192,20 +181,6 @@ begin
   finally
     Arguments.Free;
   end;
-end;
-
-class function TToolSupport.ConfirmationValue(const Summary, Token: string; const IsEarlierTokenRejected: Boolean): TValue;
-begin
-  const Json = TJSONObject.Create;
-  Json.AddPair(ConfirmationRequiredMember, TJSONBool.Create(True));
-  Json.AddPair(SummaryMember, Summary);
-  Json.AddPair(ConfirmationTokenMember, Token);
-  Json.AddPair(NextStepMember, NextStep);
-
-  if IsEarlierTokenRejected then
-    Json.AddPair(NoteMember, TokenRejected);
-
-  Result := TValue.From<TJSONObject>(Json);
 end;
 
 class function TToolSupport.SearchPhrase(const Query: string): string;

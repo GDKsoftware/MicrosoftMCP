@@ -53,7 +53,13 @@ type
     procedure AddAcceptsUpnAsAccount;
 
     [Test]
+    procedure AddSharedMailboxNeedsConfirmation;
+
+    [Test]
     procedure AddSharedMailboxChecksItsInbox;
+
+    [Test]
+    procedure AddSharedMailboxAsksTheUserOfAClientThatCan;
 
     [Test]
     procedure AddingInaccessibleSharedMailboxIsRefused;
@@ -128,6 +134,7 @@ const
   PrivateUpn = 'kees@outlook.example.test';
   AccountPage = 'https://auth.example.test/account';
   InboxJson = '{"id":"inbox"}';
+  AddSalesFormat = '{"account":"%s","kind":"shared","address":"sales@gdk.example.test"}';
   MaxDisplayNameLength = 100;
   AccessDeniedJson ='{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}';
 
@@ -319,12 +326,32 @@ begin
   end;
 end;
 
+procedure TMailboxToolsTests.AddSharedMailboxNeedsConfirmation;
+begin
+  FTransport.Respond(200, InboxJson);
+  const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
+
+  const CallResult = Call(Tool, Format(AddSalesFormat, [WorkKey]));
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    Assert.IsTrue(Answer.GetValue<Boolean>('confirmation_required'), CallResult.ToJSON);
+
+    const Summary = Answer.GetValue<string>('summary');
+    Assert.Contains(Summary, 'Add the shared mailbox sales@gdk.example.test under the short name "sales"');
+    Assert.Contains(Summary, WorkUpn);
+    Assert.AreEqual('', StoredSlugs, 'Without confirmation the mailbox must not be stored');
+    Assert.AreEqual(0, FTransport.RequestCount);
+  finally
+    CallResult.Free;
+  end;
+end;
+
 procedure TMailboxToolsTests.AddSharedMailboxChecksItsInbox;
 begin
   FTransport.Respond(200, InboxJson);
   const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
 
-  const CallResult = Call(Tool, Format('{"account":"%s","kind":"shared","address":"sales@gdk.example.test"}', [WorkKey]));
+  const CallResult = TToolCall.Confirm(Tool, Kees, Format(AddSalesFormat, [WorkKey]));
   try
     Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
     Assert.AreEqual('sales', StoredSlugs);
@@ -335,12 +362,40 @@ begin
   end;
 end;
 
+procedure TMailboxToolsTests.AddSharedMailboxAsksTheUserOfAClientThatCan;
+begin
+  FTransport.Respond(200, InboxJson);
+  const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
+  const Arguments = Format(AddSalesFormat, [WorkKey]);
+
+  const Question = TToolCall.Ask(Tool, Kees, Arguments);
+  Assert.Contains(Question.Text, 'Add the shared mailbox sales@gdk.example.test');
+  Assert.AreEqual('', StoredSlugs);
+
+  const Declined = TToolCall.Answer(Tool, Kees, Arguments, Question, TToolCall.No);
+  try
+    Assert.IsFalse(TToolCall.Structured(Declined).GetValue<Boolean>('carried_out'), Declined.ToJSON);
+    Assert.AreEqual('', StoredSlugs, 'A no must not store the mailbox');
+  finally
+    Declined.Free;
+  end;
+
+  const SecondQuestion = TToolCall.Ask(Tool, Kees, Arguments);
+  const Added = TToolCall.Answer(Tool, Kees, Arguments, SecondQuestion, TToolCall.Yes);
+  try
+    Assert.IsFalse(TToolCall.IsError(Added), Added.ToJSON);
+    Assert.AreEqual('sales', StoredSlugs);
+  finally
+    Added.Free;
+  end;
+end;
+
 procedure TMailboxToolsTests.AddingInaccessibleSharedMailboxIsRefused;
 begin
   FTransport.Respond(403, AccessDeniedJson);
   const Tool: IMCPTool = TMailboxAddTool.Create(FServices);
 
-  const CallResult = Call(Tool, Format('{"account":"%s","kind":"shared","address":"board@gdk.example.test","slug":"board"}', [WorkKey]));
+  const CallResult = TToolCall.Confirm(Tool, Kees, Format('{"account":"%s","kind":"shared","address":"board@gdk.example.test","slug":"board"}', [WorkKey]));
   try
     Assert.IsTrue(TToolCall.IsError(CallResult));
     Assert.Contains(TToolCall.Text(CallResult), 'FullAccess');

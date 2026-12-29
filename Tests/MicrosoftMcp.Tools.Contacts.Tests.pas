@@ -52,6 +52,12 @@ type
     procedure ContactsUpdateWithoutChangesIsRefused;
 
     [Test]
+    procedure ContactsUpdateOfEmailNeedsConfirmation;
+
+    [Test]
+    procedure ContactsUpdateWithTheSameEmailRunsImmediately;
+
+    [Test]
     procedure ContactsDeleteNeedsConfirmation;
 
     [Test]
@@ -232,6 +238,7 @@ begin
   try
     Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
     Assert.AreEqual('PATCH', FTransport.LastRequest.Method);
+    Assert.AreEqual(1, FTransport.RequestCount, 'A change that leaves the e-mail address alone runs on the first call');
 
     const Body = TJSONObject.ParseJSONValue(FTransport.LastRequest.Body) as TJSONObject;
     try
@@ -254,6 +261,50 @@ begin
   try
     Assert.IsTrue(TToolCall.IsError(CallResult));
     Assert.AreEqual(0, FTransport.RequestCount);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TContactsToolsTests.ContactsUpdateOfEmailNeedsConfirmation;
+begin
+  FTransport.Respond(200, ContactJson);
+  const Tool: IMCPTool = TContactsUpdateTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","contact_id":"c1","email":"anna@elsewhere.example.test","phone":"+31 10 7654321"}';
+
+  const FirstAnswer = Call(Tool, Arguments);
+  try
+    Assert.IsTrue(TToolCall.Structured(FirstAnswer).GetValue<Boolean>('confirmation_required'), FirstAnswer.ToJSON);
+
+    const Summary = TToolCall.Structured(FirstAnswer).GetValue<string>('summary');
+    Assert.Contains(Summary, 'Change the e-mail address of the contact "Anna Jansen" <anna@other.example.test>');
+    Assert.Contains(Summary, 'to anna@elsewhere.example.test.');
+    Assert.Contains(Summary, 'It also sets phone "+31 10 7654321".');
+    Assert.AreEqual(0, CountRequests('PATCH'), 'The address must not change before the confirmation');
+  finally
+    FirstAnswer.Free;
+  end;
+
+  const Updated = TToolCall.Confirm(Tool, Kees, Arguments);
+  try
+    Assert.IsFalse(TToolCall.IsError(Updated), Updated.ToJSON);
+    Assert.AreEqual(1, CountRequests('PATCH'));
+    Assert.Contains(FTransport.LastRequest.Body, 'anna@elsewhere.example.test');
+  finally
+    Updated.Free;
+  end;
+end;
+
+procedure TContactsToolsTests.ContactsUpdateWithTheSameEmailRunsImmediately;
+begin
+  FTransport.Respond(200, ContactJson);
+  const Tool: IMCPTool = TContactsUpdateTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","contact_id":"c1","email":"Anna@Other.example.test","company":"Other NV"}');
+  try
+    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.AreEqual('updated', TToolCall.Structured(CallResult).GetValue<string>('status'));
+    Assert.AreEqual(1, CountRequests('PATCH'));
   finally
     CallResult.Free;
   end;

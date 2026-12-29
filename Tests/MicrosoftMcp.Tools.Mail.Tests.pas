@@ -100,7 +100,7 @@ type
     procedure DeleteDraftRefusesNonDraft;
 
     [Test]
-    procedure DeleteDraftDeletesDraft;
+    procedure DeleteDraftNeedsConfirmation;
 
     [Test]
     procedure ForwardSummaryNamesMailboxAndRecipients;
@@ -627,21 +627,37 @@ begin
   end;
 end;
 
-procedure TMailToolsTests.DeleteDraftDeletesDraft;
+procedure TMailToolsTests.DeleteDraftNeedsConfirmation;
 begin
-  FTransport.Respond(200, '{"id":"d1","isDraft":true}');
+  FTransport.Respond(200, Format(DraftFormat, ['ck1']));
+  FTransport.Respond(200, Format(DraftFormat, ['ck1']));
+  FTransport.Respond(200, Format(DraftFormat, ['ck1']));
   FTransport.Respond(204, '');
   const Tool: IMCPTool = TMailDeleteDraftTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","draft_id":"d1"}';
 
-  const CallResult = Call(Tool, '{"mailbox":"gdk","draft_id":"d1"}');
+  const FirstAnswer = Call(Tool, Arguments);
   try
-    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
-    Assert.AreEqual(2, FTransport.RequestCount);
-    Assert.Contains(FTransport.RequestAt(0).Url, 'isDraft');
+    Assert.IsTrue(TToolCall.Structured(FirstAnswer).GetValue<Boolean>('confirmation_required'), FirstAnswer.ToJSON);
+
+    const Summary = TToolCall.Structured(FirstAnswer).GetValue<string>('summary');
+    Assert.Contains(Summary, 'Delete the draft with subject "Offer"');
+    Assert.Contains(Summary, 'anna@other.example.test');
+    Assert.Contains(Summary, 'hidden@outside.example.test');
+    Assert.Contains(Summary, 'permanently');
+    Assert.AreEqual(1, FTransport.RequestCount, 'Nothing is deleted before the confirmation');
+    Assert.AreEqual('GET', FTransport.LastRequest.Method);
+  finally
+    FirstAnswer.Free;
+  end;
+
+  const Deleted = TToolCall.Confirm(Tool, Kees, Arguments);
+  try
+    Assert.IsFalse(TToolCall.IsError(Deleted), Deleted.ToJSON);
     Assert.AreEqual('DELETE', FTransport.LastRequest.Method);
     Assert.Contains(FTransport.LastRequest.Url, '/messages/d1');
   finally
-    CallResult.Free;
+    Deleted.Free;
   end;
 end;
 
