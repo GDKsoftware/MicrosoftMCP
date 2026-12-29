@@ -65,7 +65,7 @@ uses
 
 resourcestring
   ToolDescription = 'Writes and sends a message in one step. This reaches other people and cannot be undone, so it needs confirmation: ' +
-                    'the first call returns a summary and a confirmation_token. To let the user review the text first, use mail_create_draft.';
+                    'the client asks the user, or the first call returns a summary and a confirmation_token. To let the user review the text first, use mail_create_draft.';
   SummaryFormat = 'Send an e-mail with subject "%s" from mailbox %s to %s. Its text: %s.';
   NotSent = 'The message was created as a draft (id %s) but could not be sent: %s';
   SentStatus = 'sent';

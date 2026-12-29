@@ -35,21 +35,17 @@ implementation
 
 uses
   System.SysUtils,
-  MSGraph.Graph.Drive.Types,
   MicrosoftMcp.Tools.Account.Support,
   MicrosoftMcp.Tools.Files.Support;
 
 const
   DeletedStatus = 'deleted';
-  FolderText = 'folder';
-  FileText = 'file';
-  WithNoteFormat = '%s %s';
 
 resourcestring
   ToolDescription = 'Deletes a file or folder from the OneDrive of the account; it goes to the recycle bin. It needs confirmation: ' +
-                    'the first call returns a summary and a confirmation_token. ' +
+                    'the client asks the user, or the first call returns a summary and a confirmation_token. ' +
                     'The mailbox only selects the account; a shared mailbox uses the account behind it.';
-  SummaryFormat = 'Delete the %s "%s" (%s) from the OneDrive of account %s. It goes to the recycle bin of that OneDrive.';
+  SummaryFormat = 'Delete the %s from the OneDrive of account %s. It goes to the recycle bin of that OneDrive.';
 
 { TOneDriveDeleteTool }
 
@@ -69,15 +65,10 @@ begin
   const Drive = FServices.GraphClients.CreateDrive(Mailbox);
   const Item = Drive.GetItem(Params.Path);
 
-  var Kind := FileText;
-  if Item.Kind = TGraphDriveItemKind.FolderItem then
-    Kind := FolderText;
+  const ItemText = TFilesSupport.ItemText(Item, Params.Path);
+  const Summary = Format(SummaryFormat, [ItemText, Mailbox.Account.UserName]);
 
-  Result := Format(SummaryFormat, [Kind, Item.Name, Params.Path, Mailbox.Account.UserName]);
-
-  const Note = TAccountSupport.Note(Mailbox);
-  if not Note.IsEmpty then
-    Result := Format(WithNoteFormat, [Result, Note]);
+  Result := TFilesSupport.WithAccountNote(Summary, Mailbox);
 end;
 
 function TOneDriveDeleteTool.Run(const Params: TOneDriveDeleteParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TFileActionResponse;

@@ -30,7 +30,7 @@ uses
 
 resourcestring
   ToolDescription = 'Deletes an event from a mailbox calendar. When the user organizes it, the attendees get a cancellation. It needs ' +
-                    'confirmation: the first call returns a summary and a confirmation_token.';
+                    'confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Delete the event %s from mailbox %s. Attendees: %s. Attendees of an event you organize receive a cancellation.';
   DeletedStatus = 'deleted';
 

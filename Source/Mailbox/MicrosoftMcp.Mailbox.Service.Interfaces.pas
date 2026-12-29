@@ -42,6 +42,9 @@ type
     // Raises EMailboxAccountUnknown with the linked accounts in the message.
     function GetAccount(const UserId, KeyOrUserName: string): TRemoteAccount;
 
+    // The mailbox Add would store, after every check that needs no request to Microsoft Graph. Stores nothing.
+    function PreviewAdd(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
+
     // An empty Slug takes the suggested one, an empty DisplayName that of the account or the address.
     // Checks access through Graph first and raises EMailboxNotAccessible without storing anything.
     function Add(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;

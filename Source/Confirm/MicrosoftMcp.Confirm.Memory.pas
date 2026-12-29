@@ -18,7 +18,7 @@ type
   end;
 
   // Thread-safe and in memory: the tokens live in this process only, so a restart cancels pending confirmations and
-  // both calls of a confirmation must reach the same process. Only the SHA-256 of a token is kept.
+  // both requests of a confirmation must reach the same process. Only the SHA-256 of a token is kept.
   TConfirmationsMemory = class(TInterfacedObject, IConfirmations)
   private
     FLock: TCriticalSection;
@@ -69,7 +69,7 @@ end;
 
 function TConfirmationsMemory.Issue(const UserId, ToolName, ArgumentsHash, Summary: string): string;
 begin
-  // The summary goes back to Claude together with the token; it is not stored, because it can name addresses or subjects.
+  // The summary goes back to the client; it is not stored, because it can name addresses or subjects.
   Result := FTokens.NewToken;
 
   var Pending := Default(TPendingConfirmation);

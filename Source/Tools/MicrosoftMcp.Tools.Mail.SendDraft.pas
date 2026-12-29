@@ -45,7 +45,7 @@ uses
 
 resourcestring
   ToolDescription = 'Sends an existing draft. This reaches other people and cannot be undone, so it needs confirmation: ' +
-                    'the first call returns a summary and a confirmation_token.';
+                    'the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Send the draft with subject "%s" from mailbox %s to %s.';
   NotSent = 'The draft was not sent.';
   SentStatus = 'sent';

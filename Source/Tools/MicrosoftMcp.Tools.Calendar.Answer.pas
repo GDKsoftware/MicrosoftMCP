@@ -17,6 +17,9 @@ type
     class function Parse(const Value: string): TCalendarAnswer; static;
 
     function Text: string;
+
+    // A sent answer reaches the organizer; a decline that is only recorded still gives up the meeting.
+    function NeedsConfirmation(const SendResponse: Boolean): Boolean;
     procedure SendTo(const Calendar: ICalendarClient; const EventId: string; const Comment: string; const SendResponse: Boolean);
   end;
 
@@ -62,6 +65,13 @@ begin
   else
     raise ENotSupportedException.CreateFmt(UnknownResponse, [IntToStr(Ord(Self))]);
   end;
+end;
+
+function TCalendarAnswerHelper.NeedsConfirmation(const SendResponse: Boolean): Boolean;
+begin
+  const IsDecline = (Self = TCalendarAnswer.Decline);
+
+  Result := (SendResponse or IsDecline);
 end;
 
 procedure TCalendarAnswerHelper.SendTo(const Calendar: ICalendarClient; const EventId: string; const Comment: string; const SendResponse: Boolean);

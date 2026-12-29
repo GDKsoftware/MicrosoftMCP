@@ -38,7 +38,8 @@ type
     [Optional]
     [SchemaName('send_response')]
     [SchemaDescription('true (default) sends the response to the organizer, which needs confirmation; false only records it in the calendar, ' +
-                       'without confirmation. Use false when the organizer requested no response: Microsoft refuses a sent response then')]
+                       'which needs confirmation for a decline only. Use false when the organizer requested no response: Microsoft refuses a ' +
+                       'sent response then')]
     property SendResponse: Boolean read FSendResponse write FSendResponse;
   end;
 
@@ -64,10 +65,12 @@ uses
 
 resourcestring
   ToolDescription = 'Answers one invitation in a mailbox calendar: accept, decline or tentative. By default the response is sent to the ' +
-                    'organizer, which needs confirmation: the first call returns a summary and a confirmation_token. With send_response ' +
-                    'false it is only recorded in the calendar, without confirmation; use that when the organizer requested no response. ' +
+                    'organizer, which needs confirmation: the client asks the user, or the first call returns a summary and a ' +
+                    'confirmation_token. With send_response false it is only recorded in the calendar; use that when the organizer ' +
+                    'requested no response. Recording needs confirmation for a decline only. ' +
                     'For several invitations at once use calendar_respond_many.';
   SummaryFormat = '%s the invitation %s in mailbox %s and send the response to the organizer%s.';
+  RecordedSummaryFormat = '%s the invitation %s in mailbox %s without a response to the organizer; the answer is only recorded in the calendar.';
   CommentFormat = ' with the comment "%s"';
   RecordedStatus = 'recorded in the calendar';
   SentStatus = 'sent to the organizer';
@@ -94,9 +97,9 @@ end;
 
 function TCalendarRespondTool.NeedsConfirmation(const Params: TCalendarRespondParams): Boolean;
 begin
-  TCalendarAnswer.Parse(Params.Response);
+  const Answer = TCalendarAnswer.Parse(Params.Response);
 
-  Result := Params.SendResponse;
+  Result := Answer.NeedsConfirmation(Params.SendResponse);
 end;
 
 function TCalendarRespondTool.Summarize(const Params: TCalendarRespondParams; const Mailbox: TResolvedMailbox): string;
@@ -104,11 +107,21 @@ begin
   const Answer = TCalendarAnswer.Parse(Params.Response);
   const Event = TCalendarSupport.LoadEvent(FServices.GraphClients, Mailbox, Params.EventId);
 
-  var CommentText := '';
-  if not Params.Comment.Trim.IsEmpty then
-    CommentText := Format(CommentFormat, [Params.Comment]);
+  const EventText = TCalendarSupport.EventText(Event);
+  const MailboxLabel = TMailSupport.MailboxLabel(Mailbox);
 
-  Result := Format(SummaryFormat, [Answer.Text, TCalendarSupport.EventText(Event), TMailSupport.MailboxLabel(Mailbox), CommentText]);
+  if Params.SendResponse then
+  begin
+    var CommentText := '';
+    if not Params.Comment.Trim.IsEmpty then
+      CommentText := Format(CommentFormat, [Params.Comment]);
+
+    Result := Format(SummaryFormat, [Answer.Text, EventText, MailboxLabel, CommentText]);
+  end
+  else
+  begin
+    Result := Format(RecordedSummaryFormat, [Answer.Text, EventText, MailboxLabel]);
+  end;
 end;
 
 function TCalendarRespondTool.Run(const Params: TCalendarRespondParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarActionResponse;

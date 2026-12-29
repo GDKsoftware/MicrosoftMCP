@@ -36,8 +36,8 @@ type
 
     [Optional]
     [SchemaName('send_response')]
-    [SchemaDescription('false (default) only records the answers in the calendar, without confirmation; true sends them to the organizers, ' +
-                       'which needs one confirmation for all events. Microsoft refuses a sent response when the organizer requested none')]
+    [SchemaDescription('false (default) only records the answers in the calendar, which needs confirmation for a decline only; true sends ' +
+                       'them to the organizers, which needs confirmation. Microsoft refuses a sent response when the organizer requested none')]
     property SendResponse: Boolean read FSendResponse write FSendResponse;
   end;
 
@@ -98,10 +98,12 @@ uses
 
 resourcestring
   ToolDescription = 'Answers several invitations in a mailbox calendar at once: accept, decline or tentative, the same answer for each. ' +
-                    'By default the answers are only recorded in the calendar, without confirmation and without mail to the organizers. ' +
-                    'With send_response true they are sent to the organizers after one confirmation for all events: the first call ' +
-                    'returns a summary and a confirmation_token. The answer lists the result per event; one failure does not stop the others.';
+                    'By default the answers are only recorded in the calendar, without mail to the organizers. With send_response true ' +
+                    'they are sent to the organizers. Sending, and declining in either way, needs one confirmation for all events: ' +
+                    'the client asks the user, or the first call returns a summary and a confirmation_token. ' +
+                    'The answer lists the result per event; one failure does not stop the others.';
   SummaryFormat = '%s %d invitations in mailbox %s and send the responses to the organizers%s:';
+  RecordedSummaryFormat = '%s %d invitations in mailbox %s without a response to the organizers; the answers are only recorded in the calendar:';
   CommentFormat = ' with the comment "%s"';
   EventLineFormat = '- %s';
   UnreadableEventFormat = '- event %s (could not be read)';
@@ -162,21 +164,32 @@ end;
 
 function TCalendarRespondManyTool.NeedsConfirmation(const Params: TCalendarRespondManyParams): Boolean;
 begin
-  TCalendarAnswer.Parse(Params.Response);
+  const Answer = TCalendarAnswer.Parse(Params.Response);
   CheckEventIds(Params.EventIds);
 
-  Result := Params.SendResponse;
+  Result := Answer.NeedsConfirmation(Params.SendResponse);
 end;
 
 function TCalendarRespondManyTool.Summarize(const Params: TCalendarRespondManyParams; const Mailbox: TResolvedMailbox): string;
 begin
   const Answer = TCalendarAnswer.Parse(Params.Response);
 
-  var CommentText := '';
-  if not Params.Comment.Trim.IsEmpty then
-    CommentText := Format(CommentFormat, [Params.Comment]);
+  const EventCount = Length(Params.EventIds);
+  const MailboxLabel = TMailSupport.MailboxLabel(Mailbox);
 
-  Result := Format(SummaryFormat, [Answer.Text, Length(Params.EventIds), TMailSupport.MailboxLabel(Mailbox), CommentText]);
+  if Params.SendResponse then
+  begin
+    var CommentText := '';
+    if not Params.Comment.Trim.IsEmpty then
+      CommentText := Format(CommentFormat, [Params.Comment]);
+
+    Result := Format(SummaryFormat, [Answer.Text, EventCount, MailboxLabel, CommentText]);
+  end
+  else
+  begin
+    Result := Format(RecordedSummaryFormat, [Answer.Text, EventCount, MailboxLabel]);
+  end;
+
   for var EventId in Params.EventIds do
   begin
     Result := Result + sLineBreak + EventLine(Mailbox, EventId);
