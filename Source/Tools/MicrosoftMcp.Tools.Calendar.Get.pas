@@ -27,6 +27,7 @@ uses
 
 resourcestring
   ToolDescription = 'Reads one event of a mailbox calendar in full: time, location, organizer, attendees with their responses and the body. ' +
+                    'A body over 1 MB is cut off: truncated is then true and full_size gives the size of the complete body in bytes. ' +
                     'Times in the answer are ISO 8601 UTC.';
 
 { TCalendarGetTool }

@@ -26,7 +26,8 @@ uses
   MicrosoftMcp.Tools.Contacts.Support;
 
 resourcestring
-  ToolDescription = 'Reads one contact of a mailbox with all its details.';
+  ToolDescription = 'Reads one contact of a mailbox with all its details. ' +
+                    'Notes over 1 MB are cut off: truncated is then true and full_size gives the size of the complete notes in bytes.';
 
 { TContactsGetTool }
 

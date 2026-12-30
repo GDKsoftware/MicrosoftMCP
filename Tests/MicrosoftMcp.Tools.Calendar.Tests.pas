@@ -61,6 +61,9 @@ type
     procedure GetReturnsAttendeesAndBody;
 
     [Test]
+    procedure Get_BodyOverTheLimit_IsTruncated;
+
+    [Test]
     procedure CreateWithoutAttendeesRunsImmediately;
 
     [Test]
@@ -147,6 +150,7 @@ uses
   MicrosoftMcp.Tools.Calendar.ProposeTime,
   MicrosoftMcp.Tools.Calendar.Availability,
   MicrosoftMcp.Tools.Calendar.Time,
+  MicrosoftMcp.Tests.LimitedText,
   MicrosoftMcp.Tests.ToolCall;
 
 const
@@ -158,8 +162,9 @@ const
   SharedAddress = 'sales@gdk.example.test';
   PlanningStart = '{"dateTime":"2026-11-20T08:00:00.0000000","timeZone":"UTC"}';
   PlanningEnd = '{"dateTime":"2026-11-20T09:00:00.0000000","timeZone":"UTC"}';
+  EventBody = 'AGENDA TEXT';
   EventHead = '{"id":"e1","subject":"Planning","start":' + PlanningStart + ',"end":' + PlanningEnd + ',"location":{"displayName":"Room 1"},' +
-              '"organizer":{"emailAddress":{"name":"Kees","address":"kees@gdk.example.test"}},"body":{"contentType":"html","content":"AGENDA TEXT"}';
+              '"organizer":{"emailAddress":{"name":"Kees","address":"kees@gdk.example.test"}},"body":{"contentType":"html","content":"' + EventBody + '"}';
   EventWithAttendees = EventHead + ',"attendees":[{"emailAddress":{"name":"Anna","address":"anna@other.example.test"},' +
                        '"status":{"response":"accepted"}}]}';
   EventWithoutAttendees = EventHead + ',"attendees":[]}';
@@ -377,8 +382,26 @@ begin
     const Answer = TToolCall.Structured(CallResult);
     Assert.AreEqual('Room 1', Answer.GetValue<string>('event.location'));
     Assert.AreEqual('accepted', Answer.GetValue<string>('event.attendees[0].response'));
-    Assert.AreEqual('AGENDA TEXT', Answer.GetValue<string>('body'));
+    Assert.AreEqual(EventBody, Answer.GetValue<string>('body'));
+    TLimitedTextCheck.AssertComplete(Answer, EventBody.Length);
     Assert.Contains(FTransport.LastRequest.Url, '/me/events/e1');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.Get_BodyOverTheLimit_IsTruncated;
+begin
+  const LongBody = TLimitedTextCheck.CreateTextOverTheLimit;
+  const LongEventJson = EventWithAttendees.Replace(EventBody, LongBody);
+  FTransport.Respond(200, LongEventJson);
+  const Tool: IMCPTool = TCalendarGetTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","event_id":"e1"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, 'body');
   finally
     CallResult.Free;
   end;

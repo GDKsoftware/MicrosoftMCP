@@ -39,6 +39,8 @@ Tools marked with `*` need confirmation: the first call returns a summary and a 
 
 `calendar_search` reads every event of the period it searches, so one call covers at most 366 days; search a longer period in several calls.
 
+Long text in an answer is cut off at 1 MB (1,048,576 bytes of UTF-8): the body of `mail_read` and `calendar_get`, the HTML of `sharepoint_read_page` and `mail_get_signature`, the notes of `contacts_get`, and the text of a file read with `onedrive_read` or `sharepoint_read_file`. These answers carry `truncated`, which is true when the text was cut, and the size of the complete text in bytes: `full_size`, or `size` for a file. The cut falls between two characters, but HTML can end inside a tag or an element. The limit applies to the text a tool returns; the server reads the complete text from Microsoft Graph first.
+
 ## Requirements
 
 - Delphi 12.2 or newer. Developed and tested with Delphi 13 on Win64 and Linux64.

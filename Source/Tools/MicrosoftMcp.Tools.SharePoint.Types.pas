@@ -6,6 +6,7 @@ uses
   MCPServer.Types,
   MSGraph.Graph.SharePoint.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
 type
@@ -66,7 +67,7 @@ type
     class function From(const Pages: TArray<TSitePage>; const Note: string): TPagesResponse; static;
   end;
 
-  TPageContentResponse = class
+  TPageContentResponse = class(TLimitedTextResponse)
   private
     FId: string;
     FTitle: string;
@@ -82,7 +83,7 @@ type
     property WebUrl: string read FWebUrl write FWebUrl;
 
     [SchemaName('content_html')]
-    [SchemaDescription('The text web parts of the page as HTML')]
+    [SchemaDescription('The text web parts of the page as HTML; only the start when truncated is true')]
     property ContentHtml: string read FContentHtml write FContentHtml;
 
     [SchemaDescription('Remark when the account behind a shared mailbox was used; empty otherwise')]
@@ -167,7 +168,7 @@ begin
   Result.Id          := Page.Id;
   Result.Title       := Page.Title;
   Result.WebUrl      := Page.WebUrl;
-  Result.ContentHtml := Page.ContentHtml;
+  Result.ContentHtml := Result.ApplyLimit(Page.ContentHtml);
   Result.Note        := Note;
 end;
 

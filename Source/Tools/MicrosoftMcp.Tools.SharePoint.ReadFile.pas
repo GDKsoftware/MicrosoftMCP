@@ -50,6 +50,7 @@ const
 resourcestring
   ToolDescription = 'Reads a file of a SharePoint site: text files come back as text, other files (Word, Excel, PDF, images) as an ' +
                     'embedded resource with their MIME type. Files over 10 MB are refused. ' +
+                    'Text over 1 MB is cut off: truncated is then true and size gives the size of the complete file in bytes. ' +
                     'The mailbox only selects the account; a shared mailbox uses the account behind it.';
   IsFolder = 'The item "%s" is a folder; list it with sharepoint_list_files and read one of its files.';
 

@@ -59,6 +59,7 @@ type
     FContentType: string;
     FSize: Int64;
     FIsText: Boolean;
+    FTruncated: Boolean;
     FNote: string;
 
   public
@@ -67,12 +68,15 @@ type
     [SchemaName('content_type')]
     property ContentType: string read FContentType write FContentType;
 
-    [SchemaDescription('Size in bytes')]
+    [SchemaDescription('Size of the complete file in bytes')]
     property Size: Int64 read FSize write FSize;
 
     [SchemaName('is_text')]
     [SchemaDescription('True when the content came as text, false when it came as an embedded resource')]
     property IsText: Boolean read FIsText write FIsText;
+
+    [SchemaDescription('True when the text of the file is over 1 MB (1048576 bytes of UTF-8); the answer then holds only the start of it')]
+    property Truncated: Boolean read FTruncated write FTruncated;
 
     [SchemaDescription('Remark when the account behind a shared mailbox was used; empty otherwise')]
     property Note: string read FNote write FNote;

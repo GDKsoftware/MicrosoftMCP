@@ -40,7 +40,8 @@ uses
   MicrosoftMcp.Tools.Files.Support;
 
 resourcestring
-  ToolDescription = 'Reads one page of a SharePoint site as HTML. The mailbox only selects the account; a shared mailbox uses the account behind it.';
+  ToolDescription = 'Reads one page of a SharePoint site as HTML. Content over 1 MB is cut off: truncated is then true and full_size gives ' +
+                    'the size of the complete content in bytes. The mailbox only selects the account; a shared mailbox uses the account behind it.';
 
 { TSharePointReadPageTool }
 

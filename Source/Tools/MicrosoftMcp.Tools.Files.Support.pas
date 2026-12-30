@@ -34,6 +34,7 @@ type
     class function IsText(const MimeType, Name: string; const Bytes: TBytes): Boolean; static;
 
     // Text goes into a text block, anything else into an embedded resource; the structured content describes both.
+    // Text over TLimitedText.MaximumBytes is cut off, which the first text block and the structured content say.
     class function ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Note: string): TValue; static;
   end;
 
@@ -45,6 +46,7 @@ uses
   MCPServer.Tool.Result,
   MCPServer.Serializer,
   MSGraph.Graph.SharePoint,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Exceptions,
   MicrosoftMcp.Tools.Files.Types;
 
@@ -66,6 +68,7 @@ const
 resourcestring
   TooLarge = 'The file "%s" is %d bytes; files over 10 MB cannot be read or uploaded through this tool.';
   Described = 'File "%s", %s, %d bytes, as %s.';
+  DescribedTruncated = '%s The text is cut off: only its first %d bytes follow.';
   AsText = 'text';
   AsResource = 'an embedded resource';
   RootPath = 'Give the path of a file or folder in path; the root of the OneDrive itself cannot be used here.';
@@ -159,12 +162,20 @@ begin
 
   const IsTextContent = IsText(MimeType, Name, Bytes);
 
+  var Content := Default(TLimitedText);
+  if IsTextContent then
+  begin
+    const Decoded = DecodeText(Bytes);
+    Content := TLimitedText.Create(Decoded);
+  end;
+
   const Info = TFileReadInfo.Create;
   try
     Info.Name        := Name;
     Info.ContentType := ContentType;
     Info.Size        := Length(Bytes);
     Info.IsText      := IsTextContent;
+    Info.Truncated   := Content.IsTruncated;
     Info.Note        := Note;
 
     const Structured = TJSONObject.Create;
@@ -175,6 +186,9 @@ begin
       Kind := AsText;
 
     var Header := Format(Described, [Name, ContentType, Length(Bytes), Kind]);
+    if Content.IsTruncated then
+      Header := Format(DescribedTruncated, [Header, TLimitedText.MaximumBytes]);
+
     if not Note.IsEmpty then
       Header := Format(HeaderWithNoteFormat, [Header, sLineBreak, Note]);
 
@@ -182,7 +196,7 @@ begin
     ToolResult.AddText(Header);
 
     if IsTextContent then
-      ToolResult.AddText(DecodeText(Bytes))
+      ToolResult.AddText(Content.Text)
     else
       ToolResult.AddEmbeddedBlob(Format(UriFormat, [TNetEncoding.URL.Encode(Name)]), ContentType, Bytes);
 

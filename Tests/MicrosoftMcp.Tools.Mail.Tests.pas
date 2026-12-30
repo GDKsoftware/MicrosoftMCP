@@ -52,6 +52,12 @@ type
     procedure ReadReturnsTextBodyByDefault;
 
     [Test]
+    procedure Read_BodyOverTheLimit_IsTruncated;
+
+    [Test]
+    procedure GetSignature_SignatureOverTheLimit_IsTruncated;
+
+    [Test]
     procedure ListHidesBodies;
 
     [Test]
@@ -161,6 +167,7 @@ uses
   MicrosoftMcp.Tools.Mail.MarkRead,
   MicrosoftMcp.Tools.Mail.Delete,
   MicrosoftMcp.Tools.Mail.GetSignature,
+  MicrosoftMcp.Tests.LimitedText,
   MicrosoftMcp.Tests.ToolCall;
 
 const
@@ -172,10 +179,11 @@ const
   SharedAddress = 'sales@gdk.example.test';
   EmptyList = '{"value":[]}';
   SignatureNone = '{"signatureHtml":""}';
+  BodyText = 'SECRET BODY TEXT';
   MessageJson = '{"id":"m1","subject":"Quarterly numbers","from":{"emailAddress":{"name":"Anna","address":"anna@other.example.test"}},' +
                 '"toRecipients":[{"emailAddress":{"name":"Kees","address":"kees@gdk.example.test"}}],' +
                 '"receivedDateTime":"2026-11-01T09:00:00Z","isRead":false,"hasAttachments":true,"bodyPreview":"Hello Kees",' +
-                '"body":{"contentType":"text","content":"SECRET BODY TEXT"}}';
+                '"body":{"contentType":"text","content":"' + BodyText + '"}}';
   DraftFormat = '{"id":"d1","subject":"Offer","isDraft":true,"changeKey":"%s","lastModifiedDateTime":"2026-11-02T10:00:00Z",' +
                 '"toRecipients":[{"emailAddress":{"name":"Anna","address":"anna@other.example.test"}}],' +
                 '"ccRecipients":[{"emailAddress":{"address":"cc@other.example.test"}}],' +
@@ -314,9 +322,44 @@ begin
     Assert.IsTrue(AskedForText, 'The request must ask Graph for a text body');
 
     const Answer = TToolCall.Structured(CallResult);
-    Assert.AreEqual('SECRET BODY TEXT', Answer.GetValue<string>('body'));
+    Assert.AreEqual(BodyText, Answer.GetValue<string>('body'));
     Assert.AreEqual('text', Answer.GetValue<string>('body_format'));
     Assert.AreEqual('Anna <anna@other.example.test>', Answer.GetValue<string>('from'));
+    TLimitedTextCheck.AssertComplete(Answer, BodyText.Length);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_BodyOverTheLimit_IsTruncated;
+begin
+  const LongBody = TLimitedTextCheck.CreateTextOverTheLimit;
+  const LongMessageJson = MessageJson.Replace(BodyText, LongBody);
+  FTransport.Respond(200, LongMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","message_id":"m1","body_format":"html"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, 'body');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.GetSignature_SignatureOverTheLimit_IsTruncated;
+begin
+  const LongSignature = TLimitedTextCheck.CreateTextOverTheLimit;
+  const SignatureJson = Format('{"signatureHtml":"%s"}', [LongSignature]);
+  FTransport.Respond(200, SignatureJson);
+  const Tool: IMCPTool = TMailGetSignatureTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, 'signature_html');
   finally
     CallResult.Free;
   end;
@@ -331,7 +374,7 @@ begin
   try
     const Item = TToolCall.Structured(CallResult).GetValue<TJSONObject>('messages[0]');
 
-    Assert.IsFalse(CallResult.ToJSON.Contains('SECRET BODY TEXT'), 'A list must not carry bodies');
+    Assert.IsFalse(CallResult.ToJSON.Contains(BodyText), 'A list must not carry bodies');
     Assert.IsNull(Item.GetValue('body'));
     Assert.AreEqual('Hello Kees', Item.GetValue<string>('preview'));
     Assert.AreEqual('m1', Item.GetValue<string>('id'));

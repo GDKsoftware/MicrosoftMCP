@@ -31,6 +31,8 @@ uses
   MicrosoftMcp.Tools.Mail.Tests in 'MicrosoftMcp.Tools.Mail.Tests.pas',
   MicrosoftMcp.Tools.Calendar.Tests in 'MicrosoftMcp.Tools.Calendar.Tests.pas',
   MicrosoftMcp.Tools.Contacts.Tests in 'MicrosoftMcp.Tools.Contacts.Tests.pas',
+  MicrosoftMcp.Tests.LimitedText in 'MicrosoftMcp.Tests.LimitedText.pas',
+  MicrosoftMcp.Tools.LimitedText.Tests in 'MicrosoftMcp.Tools.LimitedText.Tests.pas',
   MicrosoftMcp.Tools.Files.Tests in 'MicrosoftMcp.Tools.Files.Tests.pas';
 
 begin

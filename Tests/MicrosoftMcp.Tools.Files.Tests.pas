@@ -59,6 +59,18 @@ type
     procedure SharePointListAndReadPages;
 
     [Test]
+    procedure SharePointRead_TextOverTheLimit_IsTruncated;
+
+    [Test]
+    procedure SharePointReadPage_ContentOverTheLimit_IsTruncated;
+
+    [Test]
+    procedure OneDriveRead_TextOfExactlyTheLimit_IsNotTruncated;
+
+    [Test]
+    procedure OneDriveRead_MultibyteTextOverTheLimit_IsCutBetweenCharacters;
+
+    [Test]
     procedure OneDriveListUsesRootForSlash;
 
     [Test]
@@ -134,6 +146,8 @@ uses
   MicrosoftMcp.Tools.OneDrive.CreateFolder,
   MicrosoftMcp.Tools.OneDrive.Move,
   MicrosoftMcp.Tools.OneDrive.Delete,
+  MicrosoftMcp.Tools.LimitedText,
+  MicrosoftMcp.Tests.LimitedText,
   MicrosoftMcp.Tests.ToolCall;
 
 const
@@ -151,6 +165,14 @@ const
   DriveFolderJson = '{"id":"d3","name":"Docs","size":0,"folder":{"childCount":2},"parentReference":{"id":"root-id"}}';
   UploadedJson = '{"id":"u1","name":"a.txt","size":5,"file":{"mimeType":"text/plain"}}';
   MaximumBytes = 10 * 1024 * 1024;
+  PageFormat = '{"id":"pg1","title":"Welcome","canvasLayout":{"horizontalSections":[{"columns":[{"webparts":[{"innerHtml":"%s"}]}]}]}}';
+  // U+20AC, three bytes in UTF-8.
+  EuroSign = #$20AC;
+  EuroSignSize = 3;
+  Filler = 'a';
+  TextBlockPath = 'content[1].text';
+  CutOffNotice = 'cut off';
+  OneDriveNotesArguments = '{"mailbox":"gdk","path":"notes.txt"}';
 
 { TFilesToolsTests }
 
@@ -274,7 +296,94 @@ begin
     Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
     Assert.AreEqual('Hello', CallResult.GetValue<string>('content[1].text'));
     Assert.IsTrue(TToolCall.Structured(CallResult).GetValue<Boolean>('is_text'));
+    Assert.IsFalse(TToolCall.Structured(CallResult).GetValue<Boolean>(TLimitedTextCheck.TruncatedMember));
     Assert.AreEqual('text/plain', TToolCall.Structured(CallResult).GetValue<string>('content_type'));
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.SharePointRead_TextOverTheLimit_IsTruncated;
+begin
+  const LongText = TLimitedTextCheck.CreateTextOverTheLimit;
+  FTransport.Respond(200, TextFileJson);
+  FTransport.Respond(200, LongText);
+  const Tool: IMCPTool = TSharePointReadFileTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","site_id":"site1","item_id":"i1"}');
+  try
+    const Header = TToolCall.Text(CallResult);
+    const Text = CallResult.GetValue<string>(TextBlockPath);
+    const Answer = TToolCall.Structured(CallResult);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+    const Size = Answer.GetValue<Int64>('size');
+
+    Assert.Contains(Header, CutOffNotice);
+    Assert.AreEqual(TLimitedText.MaximumBytes, Text.Length);
+    Assert.IsTrue(IsTruncated);
+    Assert.AreEqual<Int64>(LongText.Length, Size);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.SharePointReadPage_ContentOverTheLimit_IsTruncated;
+begin
+  const LongHtml = TLimitedTextCheck.CreateTextOverTheLimit;
+  const PageJson = Format(PageFormat, [LongHtml]);
+  FTransport.Respond(200, PageJson);
+  const Tool: IMCPTool = TSharePointReadPageTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","site_id":"site1","page_id":"pg1"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, 'content_html');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveRead_TextOfExactlyTheLimit_IsNotTruncated;
+begin
+  const FittingText = StringOfChar(Filler, TLimitedText.MaximumBytes);
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, FittingText);
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+
+  const CallResult = Call(Tool, OneDriveNotesArguments);
+  try
+    const Header = TToolCall.Text(CallResult);
+    const Text = CallResult.GetValue<string>(TextBlockPath);
+    const Answer = TToolCall.Structured(CallResult);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+    const SaysCutOff = Header.Contains(CutOffNotice);
+
+    Assert.IsFalse(SaysCutOff);
+    Assert.AreEqual(TLimitedText.MaximumBytes, Text.Length);
+    Assert.IsFalse(IsTruncated);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveRead_MultibyteTextOverTheLimit_IsCutBetweenCharacters;
+begin
+  const FittingCount = TLimitedText.MaximumBytes div EuroSignSize;
+  const FittingText = StringOfChar(EuroSign, FittingCount);
+  const LongText = FittingText + EuroSign;
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, LongText);
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+
+  const CallResult = Call(Tool, OneDriveNotesArguments);
+  try
+    const Text = CallResult.GetValue<string>(TextBlockPath);
+    const Answer = TToolCall.Structured(CallResult);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+
+    Assert.AreEqual(FittingText, Text);
+    Assert.IsTrue(IsTruncated);
   finally
     CallResult.Free;
   end;
@@ -317,7 +426,7 @@ end;
 procedure TFilesToolsTests.SharePointListAndReadPages;
 begin
   FTransport.Respond(200, '{"value":[{"id":"pg1","title":"Welcome","name":"home.aspx","webUrl":"https://gdk.example.test/sites/sales/home.aspx"}]}');
-  FTransport.Respond(200, '{"id":"pg1","title":"Welcome","canvasLayout":{"horizontalSections":[{"columns":[{"webparts":[{"innerHtml":"<p>Hi all</p>"}]}]}]}}');
+  FTransport.Respond(200, Format(PageFormat, ['<p>Hi all</p>']));
 
   const ListTool: IMCPTool = TSharePointListPagesTool.Create(FServices);
   const ListResult = Call(ListTool, '{"mailbox":"gdk","site_id":"site1"}');

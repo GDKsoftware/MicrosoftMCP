@@ -6,6 +6,7 @@ uses
   MCPServer.Types,
   MSGraph.Graph.Contacts.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
 type
@@ -40,7 +41,7 @@ type
     class function From(const Contacts: TArray<TContact>): TContactsSearchResponse; static;
   end;
 
-  TContactDetailResponse = class
+  TContactDetailResponse = class(TLimitedTextResponse)
   private
     FId: string;
     FDisplayName: string;
@@ -101,6 +102,7 @@ type
     property Birthday: string read FBirthday write FBirthday;
 
     [SchemaName('personal_notes')]
+    [SchemaDescription('Notes about the contact; only their start when truncated is true')]
     property PersonalNotes: string read FPersonalNotes write FPersonalNotes;
 
     class function From(const Contact: TContact): TContactDetailResponse; static;
@@ -236,7 +238,7 @@ begin
   Result.Department     := Contact.Department;
   Result.OfficeLocation := Contact.OfficeLocation;
   Result.Birthday       := Contact.Birthday;
-  Result.PersonalNotes  := Contact.PersonalNotes;
+  Result.PersonalNotes  := Result.ApplyLimit(Contact.PersonalNotes);
 
   Result.BusinessAddress := FormatAddress(Contact.BusinessAddress);
   Result.HomeAddress     := FormatAddress(Contact.HomeAddress);

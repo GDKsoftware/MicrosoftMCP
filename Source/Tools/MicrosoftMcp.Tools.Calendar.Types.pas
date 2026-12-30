@@ -6,6 +6,7 @@ uses
   MCPServer.Types,
   MSGraph.Graph.Calendar.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
 type
@@ -70,7 +71,7 @@ type
     class function From(const Events: TArray<TCalendarEvent>; const HasMore: Boolean; const Note: string): TCalendarListResponse; static;
   end;
 
-  TCalendarEventResponse = class
+  TCalendarEventResponse = class(TLimitedTextResponse)
   private
     FEvent: TCalendarEventItem;
     FBody: string;
@@ -78,7 +79,7 @@ type
   public
     property Event: TCalendarEventItem read FEvent write FEvent;
 
-    [SchemaDescription('Body of the event as Graph returns it, usually HTML')]
+    [SchemaDescription('Body of the event as Graph returns it, usually HTML; only its start when truncated is true')]
     property Body: string read FBody write FBody;
 
     class function From(const Event: TCalendarEvent): TCalendarEventResponse; static;
@@ -193,7 +194,7 @@ class function TCalendarEventResponse.From(const Event: TCalendarEvent): TCalend
 begin
   Result := TCalendarEventResponse.Create;
   Result.Event := TCalendarEventItem.FromEvent(Event);
-  Result.Body := Event.Body;
+  Result.Body := Result.ApplyLimit(Event.Body);
 end;
 
 { TCalendarActionResponse }

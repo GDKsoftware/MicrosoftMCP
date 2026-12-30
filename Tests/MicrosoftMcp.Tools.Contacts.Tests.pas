@@ -40,6 +40,9 @@ type
     procedure ContactsGetReturnsDetails;
 
     [Test]
+    procedure ContactsGet_NotesOverTheLimit_AreTruncated;
+
+    [Test]
     procedure ContactsCreateSendsFields;
 
     [Test]
@@ -85,6 +88,7 @@ uses
   MicrosoftMcp.Tools.Contacts.Delete,
   MicrosoftMcp.Tools.People.Search,
   MicrosoftMcp.Tools.People.Relevant,
+  MicrosoftMcp.Tests.LimitedText,
   MicrosoftMcp.Tests.ToolCall;
 
 const
@@ -180,6 +184,24 @@ begin
     Assert.Contains(FTransport.LastRequest.Url, '/me/contacts/c1');
     Assert.AreEqual('Other BV', TToolCall.Structured(CallResult).GetValue<string>('company'));
     Assert.AreEqual('+31 6 12345678', TToolCall.Structured(CallResult).GetValue<string>('mobile_phone'));
+    TLimitedTextCheck.AssertComplete(TToolCall.Structured(CallResult), 0);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TContactsToolsTests.ContactsGet_NotesOverTheLimit_AreTruncated;
+begin
+  const LongNotes = TLimitedTextCheck.CreateTextOverTheLimit;
+  const ContactWithNotesJson = Format('{"id":"c1","displayName":"Anna Jansen","personalNotes":"%s"}', [LongNotes]);
+  FTransport.Respond(200, ContactWithNotesJson);
+  const Tool: IMCPTool = TContactsGetTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","contact_id":"c1"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, 'personal_notes');
   finally
     CallResult.Free;
   end;
