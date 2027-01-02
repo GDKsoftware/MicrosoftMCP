@@ -64,6 +64,12 @@ type
     procedure Get_BodyOverTheLimit_IsTruncated;
 
     [Test]
+    procedure Get_OffsetOfEachEarlierAnswer_ReadsTheWholeBody;
+
+    [Test]
+    procedure Get_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
     procedure CreateWithoutAttendeesRunsImmediately;
 
     [Test]
@@ -408,6 +414,37 @@ begin
     const Answer = TToolCall.Structured(CallResult);
 
     TLimitedTextCheck.AssertTruncated(Answer, 'body');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.Get_OffsetOfEachEarlierAnswer_ReadsTheWholeBody;
+begin
+  const LongBody = TLimitedTextCheck.CreatePairsOverTheLimit;
+  const LongEventJson = EventWithAttendees.Replace(EventBody, LongBody);
+  FTransport.Respond(200, LongEventJson);
+  FTransport.Respond(200, LongEventJson);
+  const Tool: IMCPTool = TCalendarGetTool.Create(FServices);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(Tool);
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","event_id":"e1","offset":%d}', 'structuredContent.body', LongBody);
+end;
+
+procedure TCalendarToolsTests.Get_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  const EventJson = EventWithAttendees.Replace(EventBody, 'Agenda for Monday');
+  FTransport.Respond(200, EventJson);
+  const Tool: IMCPTool = TCalendarGetTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","event_id":"e1","offset":7,"max_length":3}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>('body');
+    const NextOffset = Answer.GetValue<Int64>('next_offset');
+
+    Assert.AreEqual('for', Body);
+    Assert.AreEqual<Int64>(10, NextOffset);
   finally
     CallResult.Free;
   end;

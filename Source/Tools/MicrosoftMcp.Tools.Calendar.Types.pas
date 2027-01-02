@@ -6,6 +6,7 @@ uses
   MCPServer.Types,
   MSGraph.Graph.Calendar.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
@@ -79,10 +80,11 @@ type
   public
     property Event: TCalendarEventItem read FEvent write FEvent;
 
-    [SchemaDescription('Body of the event as Graph returns it, usually HTML; only its start when truncated is true')]
+    [SchemaDescription('Body of the event as Graph returns it, usually HTML, from offset on; at most max_length bytes of it')]
     property Body: string read FBody write FBody;
 
-    class function From(const Event: TCalendarEvent): TCalendarEventResponse; static;
+    // The event with the piece of its body Range asks for; raises EToolArgumentError for a range TLimitedText refuses.
+    class function From(const Event: TCalendarEvent; const Range: TTextRange): TCalendarEventResponse; static;
   end;
 
   TCalendarActionResponse = class
@@ -190,11 +192,14 @@ end;
 
 { TCalendarEventResponse }
 
-class function TCalendarEventResponse.From(const Event: TCalendarEvent): TCalendarEventResponse;
+class function TCalendarEventResponse.From(const Event: TCalendarEvent; const Range: TTextRange): TCalendarEventResponse;
 begin
+  const Body = TLimitedText.Create(Event.Body, Range);
+
   Result := TCalendarEventResponse.Create;
   Result.Event := TCalendarEventItem.FromEvent(Event);
-  Result.Body := Result.ApplyLimit(Event.Body);
+  Result.Body := Body.Text;
+  Result.DescribePiece(Body);
 end;
 
 { TCalendarActionResponse }

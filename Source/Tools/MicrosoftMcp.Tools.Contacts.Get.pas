@@ -3,16 +3,37 @@ unit MicrosoftMcp.Tools.Contacts.Get;
 interface
 
 uses
+  MCPServer.Types,
   MSGraph.Graph.Http,
   MicrosoftMcp.Mailbox.Resolver.Interfaces,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Contacts.Types,
   MicrosoftMcp.Tools.Services.Interfaces;
 
 type
-  TContactsGetTool = class(TMicrosoftTool<TContactIdParams, TContactDetailResponse>)
+  TContactsGetParams = class(TContactIdParams)
+  private
+    FOffset: Int64;
+    FMaxLength: Int64;
+
+  public
+    [Optional]
+    [SchemaMinimum(0)]
+    [SchemaDescription(TLimitedText.OffsetDescription)]
+    property Offset: Int64 read FOffset write FOffset;
+
+    [Optional]
+    [SchemaName(TLimitedText.MaxLengthSchemaName)]
+    [SchemaMinimum(TLimitedText.MinimumLength)]
+    [SchemaMaximum(TLimitedText.MaximumBytes)]
+    [SchemaDescription(TLimitedText.MaxLengthDescription)]
+    property MaxLength: Int64 read FMaxLength write FMaxLength;
+  end;
+
+  TContactsGetTool = class(TMicrosoftTool<TContactsGetParams, TContactDetailResponse>)
   protected
-    function Run(const Params: TContactIdParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TContactDetailResponse; override;
+    function Run(const Params: TContactsGetParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TContactDetailResponse; override;
 
   public
     const ToolName = 'contacts_get';
@@ -27,7 +48,8 @@ uses
 
 resourcestring
   ToolDescription = 'Reads one contact of a mailbox with all its details. ' +
-                    'Notes over 1 MB are cut off: truncated is then true and full_size gives the size of the complete notes in bytes.';
+                    'An answer holds one piece of the notes, as large as max_length allows or else the default of the server: ' +
+                    'when truncated is true, call again with offset set to next_offset to read on.';
 
 { TContactsGetTool }
 
@@ -40,11 +62,12 @@ begin
   MarkReadOnly(True);
 end;
 
-function TContactsGetTool.Run(const Params: TContactIdParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TContactDetailResponse;
+function TContactsGetTool.Run(const Params: TContactsGetParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TContactDetailResponse;
 begin
   const Contact = TContactsSupport.Client(Graph).GetContact(Params.ContactId);
 
-  Result := TContactDetailResponse.From(Contact);
+  const Range = TTextRange.Create(Params.Offset, Params.MaxLength, FServices.DefaultMaxLength);
+  Result := TContactDetailResponse.From(Contact, Range);
 end;
 
 end.

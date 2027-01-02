@@ -3,42 +3,43 @@ unit MicrosoftMcp.Tools.LimitedText.Response;
 interface
 
 uses
-  MCPServer.Types;
+  MCPServer.Types,
+  MicrosoftMcp.Tools.LimitedText;
 
 type
-  // Base of an answer that holds one text of unbounded size: says whether the text was cut and how long it was.
+  // Base of an answer that holds one text of unbounded size: says whether text follows the piece it carries, where
+  // that starts and how long the whole text is.
   TLimitedTextResponse = class
   private
     FTruncated: Boolean;
     FFullSize: Int64;
+    FNextOffset: Int64;
 
   public
-    // Returns the text as the answer carries it and records the outcome in Truncated and FullSize.
-    function ApplyLimit(const Text: string): string;
+    // Records where the piece lies in its text; the answer class puts the text of the piece in its own member.
+    procedure DescribePiece(const Piece: TLimitedText);
 
-    [SchemaDescription('True when the long text of this answer is over 1 MB (1048576 bytes of UTF-8); the answer then holds only the start of it')]
+    [SchemaDescription('True when more of the long text follows; call the tool again with offset set to next_offset to read on')]
     property Truncated: Boolean read FTruncated write FTruncated;
 
     [SchemaName('full_size')]
     [SchemaDescription('Size of the complete long text in bytes of UTF-8')]
     property FullSize: Int64 read FFullSize write FFullSize;
+
+    [SchemaName('next_offset')]
+    [SchemaDescription('Byte position where the text after this answer starts; equal to full_size when truncated is false')]
+    property NextOffset: Int64 read FNextOffset write FNextOffset;
   end;
 
 implementation
 
-uses
-  MicrosoftMcp.Tools.LimitedText;
-
 { TLimitedTextResponse }
 
-function TLimitedTextResponse.ApplyLimit(const Text: string): string;
+procedure TLimitedTextResponse.DescribePiece(const Piece: TLimitedText);
 begin
-  const Limited = TLimitedText.Create(Text);
-
-  FTruncated := Limited.IsTruncated;
-  FFullSize  := Limited.FullSize;
-
-  Result := Limited.Text;
+  FTruncated  := Piece.IsTruncated;
+  FFullSize   := Piece.FullSize;
+  FNextOffset := Piece.NextOffset;
 end;
 
 end.

@@ -58,6 +58,53 @@ type
     procedure GetSignature_SignatureOverTheLimit_IsTruncated;
 
     [Test]
+    procedure Read_OffsetOfEachEarlierAnswer_ReadsTheWholeBody;
+
+    [Test]
+    procedure GetSignature_OffsetOfEachEarlierAnswer_ReadsTheWholeSignature;
+
+    [Test]
+    procedure Read_OffsetPastTheEnd_IsRefused;
+
+    [Test]
+    procedure Read_OffsetInsideACharacter_IsRefused;
+
+    [Test]
+    procedure Read_NegativeOffset_IsRefused;
+
+    [Test]
+    procedure ReadAndGetSignature_Schemas_DescribeReadingOn;
+
+    [Test]
+    procedure Read_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
+    procedure Read_MaxLengthAtTheLowerBound_ReturnsOneByte;
+
+    [Test]
+    procedure Read_MaxLengthAtTheUpperBound_ReturnsTheBody;
+
+    [Test]
+    [TestCase('Negative', '-1')]
+    [TestCase('OneOverTheUpperBound', '1048577')]
+    procedure Read_MaxLengthOutOfRange_IsRefused(const MaxLength: Integer);
+
+    [Test]
+    procedure Read_MaxLengthOfZero_UsesTheDefaultOfTheServer;
+
+    [Test]
+    procedure Read_MaxLengthSmallerThanTheCharacter_ReturnsTheWholeCharacter;
+
+    [Test]
+    procedure Read_SmallMaxLength_ReadsTheWholeBody;
+
+    [Test]
+    procedure Read_DefaultOfTheServer_SetsThePieceWithoutMaxLength;
+
+    [Test]
+    procedure GetSignature_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
     procedure ListHidesBodies;
 
     [Test]
@@ -167,6 +214,7 @@ uses
   MicrosoftMcp.Tools.Mail.MarkRead,
   MicrosoftMcp.Tools.Mail.Delete,
   MicrosoftMcp.Tools.Mail.GetSignature,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tests.LimitedText,
   MicrosoftMcp.Tests.ToolCall;
 
@@ -189,6 +237,14 @@ const
                 '"ccRecipients":[{"emailAddress":{"address":"cc@other.example.test"}}],' +
                 '"bccRecipients":[{"emailAddress":{"address":"hidden@outside.example.test"}}]}';
   SendDraftArguments = '{"mailbox":"gdk","draft_id":"d1"}';
+  ReadFromOffsetFormat = '{"mailbox":"gdk","message_id":"m1","offset":%d}';
+  ReadWithMaxLengthFormat = '{"mailbox":"gdk","message_id":"m1","max_length":%d}';
+  AccountPage = 'https://auth.example.test/account';
+  BodyMember = 'body';
+  NextOffsetMember = 'next_offset';
+  SignatureFormat = '{"signatureHtml":"%s"}';
+  // U+20AC, three bytes in UTF-8.
+  EuroSign = #$20AC;
 
 { TMailToolsTests }
 
@@ -203,7 +259,7 @@ begin
   FTransportInterface := FTransport;
 
   const Confirmations = TConfirmationsMemory.Create(TTokenGenerator.Create, TSystemClock.Create);
-  FServices := TToolServices.Create(FMailboxes, FAccounts, TGraphClientFactory.Create(FTransport), Confirmations, 'https://auth.example.test/account');
+  FServices := TToolServices.Create(FMailboxes, FAccounts, TGraphClientFactory.Create(FTransport), Confirmations, AccountPage);
 
   var Account := Default(TRemoteAccount);
   Account.Key         := WorkKey;
@@ -351,7 +407,7 @@ end;
 procedure TMailToolsTests.GetSignature_SignatureOverTheLimit_IsTruncated;
 begin
   const LongSignature = TLimitedTextCheck.CreateTextOverTheLimit;
-  const SignatureJson = Format('{"signatureHtml":"%s"}', [LongSignature]);
+  const SignatureJson = Format(SignatureFormat, [LongSignature]);
   FTransport.Respond(200, SignatureJson);
   const Tool: IMCPTool = TMailGetSignatureTool.Create(FServices);
 
@@ -360,6 +416,252 @@ begin
     const Answer = TToolCall.Structured(CallResult);
 
     TLimitedTextCheck.AssertTruncated(Answer, 'signature_html');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_OffsetOfEachEarlierAnswer_ReadsTheWholeBody;
+begin
+  const LongBody = TLimitedTextCheck.CreatePairsOverTheLimit;
+  const LongMessageJson = MessageJson.Replace(BodyText, LongBody);
+  FTransport.Respond(200, LongMessageJson);
+  FTransport.Respond(200, LongMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, ReadFromOffsetFormat, 'structuredContent.body', LongBody);
+end;
+
+procedure TMailToolsTests.GetSignature_OffsetOfEachEarlierAnswer_ReadsTheWholeSignature;
+begin
+  const LongSignature = TLimitedTextCheck.CreatePairsOverTheLimit;
+  const SignatureJson = Format(SignatureFormat, [LongSignature]);
+  FTransport.Respond(200, SignatureJson);
+  FTransport.Respond(200, SignatureJson);
+  const Tool: IMCPTool = TMailGetSignatureTool.Create(FServices);
+
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","offset":%d}', 'structuredContent.signature_html', LongSignature);
+end;
+
+procedure TMailToolsTests.Read_OffsetPastTheEnd_IsRefused;
+begin
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadFromOffsetFormat, [BodyText.Length + 1]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, 'past the end');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_OffsetInsideACharacter_IsRefused;
+begin
+  const EuroBody = EuroSign + ' 100';
+  const EuroMessageJson = MessageJson.Replace(BodyText, EuroBody);
+  FTransport.Respond(200, EuroMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadFromOffsetFormat, [1]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, 'start of a character');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_NegativeOffset_IsRefused;
+begin
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadFromOffsetFormat, [-1]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, '0 or higher');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.ReadAndGetSignature_Schemas_DescribeReadingOn;
+begin
+  const ReadTool: IMCPTool = TMailReadTool.Create(FServices);
+  const SignatureTool: IMCPTool = TMailGetSignatureTool.Create(FServices);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(ReadTool);
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(SignatureTool);
+end;
+
+procedure TMailToolsTests.Read_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","message_id":"m1","offset":7,"max_length":4}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>(BodyMember);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+    const FullSize = Answer.GetValue<Int64>('full_size');
+
+    Assert.AreEqual('BODY', Body);
+    Assert.IsTrue(IsTruncated);
+    Assert.AreEqual<Int64>(11, NextOffset);
+    Assert.AreEqual<Int64>(BodyText.Length, FullSize);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_MaxLengthAtTheLowerBound_ReturnsOneByte;
+begin
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadWithMaxLengthFormat, [TLimitedText.MinimumLength]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>(BodyMember);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+
+    Assert.AreEqual('S', Body);
+    Assert.IsTrue(IsTruncated);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_MaxLengthAtTheUpperBound_ReturnsTheBody;
+begin
+  const LongBody = TLimitedTextCheck.CreateTextOverTheLimit;
+  const LongMessageJson = MessageJson.Replace(BodyText, LongBody);
+  FTransport.Respond(200, LongMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadWithMaxLengthFormat, [TLimitedText.MaximumBytes]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>(BodyMember);
+
+    Assert.AreEqual(LongBody.Length, Body.Length);
+    TLimitedTextCheck.AssertComplete(Answer, LongBody.Length);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_MaxLengthOutOfRange_IsRefused(const MaxLength: Integer);
+begin
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadWithMaxLengthFormat, [MaxLength]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, 'from 1 to 1048576');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_MaxLengthOfZero_UsesTheDefaultOfTheServer;
+begin
+  const LongBody = TLimitedTextCheck.CreateTextOverTheLimit;
+  const LongMessageJson = MessageJson.Replace(BodyText, LongBody);
+  FTransport.Respond(200, LongMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadWithMaxLengthFormat, [0]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    const Answer = TToolCall.Structured(CallResult);
+
+    TLimitedTextCheck.AssertTruncated(Answer, BodyMember);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_MaxLengthSmallerThanTheCharacter_ReturnsTheWholeCharacter;
+begin
+  const EuroBody = EuroSign + ' 100';
+  const EuroMessageJson = MessageJson.Replace(BodyText, EuroBody);
+  FTransport.Respond(200, EuroMessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+  const ArgumentsJson = Format(ReadWithMaxLengthFormat, [1]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>(BodyMember);
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+
+    Assert.AreEqual(EuroSign, Body);
+    Assert.AreEqual<Int64>(3, NextOffset);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.Read_SmallMaxLength_ReadsTheWholeBody;
+begin
+  const EuroBody = 'Fee ' + EuroSign + ' 100, ' + EuroSign + EuroSign + ' a day';
+  const EuroMessageJson = MessageJson.Replace(BodyText, EuroBody);
+  const BodySize = TEncoding.UTF8.GetByteCount(EuroBody);
+
+  // A piece of two bytes or of one euro sign: never more calls than the body has bytes.
+  for var Index := 1 to BodySize do
+  begin
+    FTransport.Respond(200, EuroMessageJson);
+  end;
+  const Tool: IMCPTool = TMailReadTool.Create(FServices);
+
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","message_id":"m1","offset":%d,"max_length":2}', 'structuredContent.body', EuroBody);
+end;
+
+procedure TMailToolsTests.Read_DefaultOfTheServer_SetsThePieceWithoutMaxLength;
+begin
+  const ServerDefault = 6;
+  const Confirmations = TConfirmationsMemory.Create(TTokenGenerator.Create, TSystemClock.Create);
+  const GraphClients = TGraphClientFactory.Create(FTransport);
+  const Services: IToolServices = TToolServices.Create(FMailboxes, FAccounts, GraphClients, Confirmations, AccountPage, ServerDefault);
+  FTransport.Respond(200, MessageJson);
+  const Tool: IMCPTool = TMailReadTool.Create(Services);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","message_id":"m1"}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Body = Answer.GetValue<string>(BodyMember);
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+
+    Assert.AreEqual('SECRET', Body);
+    Assert.AreEqual<Int64>(ServerDefault, NextOffset);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TMailToolsTests.GetSignature_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  const SignatureJson = Format(SignatureFormat, ['Kind regards, Kees']);
+  FTransport.Respond(200, SignatureJson);
+  const Tool: IMCPTool = TMailGetSignatureTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","offset":5,"max_length":7}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Signature = Answer.GetValue<string>('signature_html');
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+
+    Assert.AreEqual('regards', Signature);
+    Assert.AreEqual<Int64>(12, NextOffset);
   finally
     CallResult.Free;
   end;

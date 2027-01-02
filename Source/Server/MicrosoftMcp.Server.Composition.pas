@@ -259,7 +259,8 @@ begin
   const AccountPageUrl = TMCPAuthClient.AccountPageUrl(FSettings.AuthIssuer);
   FConfirmations := TConfirmationsMemory.Create(TTokenGenerator.Create, TSystemClock.Create);
 
-  FToolServices := TToolServices.Create(FMailboxes, FAccounts, TGraphClientFactory.Create, FConfirmations, AccountPageUrl);
+  FToolServices := TToolServices.Create(FMailboxes, FAccounts, TGraphClientFactory.Create, FConfirmations, AccountPageUrl,
+                                        FSettings.DefaultMaxLength);
 end;
 
 procedure TServerComposition.RegisterTools;

@@ -72,6 +72,36 @@ type
     procedure OneDriveRead_MultibyteTextOverTheLimit_IsCutBetweenCharacters;
 
     [Test]
+    procedure OneDriveRead_OffsetOfEachEarlierAnswer_ReadsTheWholeText;
+
+    [Test]
+    procedure SharePointRead_OffsetOfEachEarlierAnswer_ReadsTheWholeText;
+
+    [Test]
+    procedure SharePointReadPage_OffsetOfEachEarlierAnswer_ReadsTheWholeContent;
+
+    [Test]
+    procedure OneDriveRead_OffsetOfTheEarlierAnswer_SaysWhichPieceFollows;
+
+    [Test]
+    procedure SharePointRead_OffsetOnAnEmbeddedResource_IsRefused;
+
+    [Test]
+    procedure OneDriveRead_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
+    procedure OneDriveRead_SmallMaxLength_ReadsTheWholeText;
+
+    [Test]
+    procedure SharePointRead_MaxLengthOverTheUpperBound_IsRefused;
+
+    [Test]
+    procedure SharePointRead_MaxLengthOnAnEmbeddedResource_ReturnsTheWholeResource;
+
+    [Test]
+    procedure SharePointReadPage_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
     procedure OneDriveListUsesRootForSlash;
 
     [Test]
@@ -190,8 +220,11 @@ const
   EuroSignSize = 3;
   Filler = 'a';
   TextBlockPath = 'content[1].text';
-  CutOffNotice = 'cut off';
+  ReadOnNotice = 'to read on';
+  NextOffsetMember = 'next_offset';
   OneDriveNotesArguments = '{"mailbox":"gdk","path":"notes.txt"}';
+  OneDriveNotesFromOffsetFormat = '{"mailbox":"gdk","path":"notes.txt","offset":%d}';
+  SharePointFileFromOffsetFormat = '{"mailbox":"gdk","site_id":"site1","item_id":"%s","offset":%%d}';
 
 { TFilesToolsTests }
 
@@ -348,8 +381,8 @@ begin
     const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
     const Size = Answer.GetValue<Int64>('size');
 
-    Assert.Contains(Header, CutOffNotice);
-    Assert.AreEqual(TLimitedText.MaximumBytes, Text.Length);
+    Assert.Contains(Header, ReadOnNotice);
+    Assert.AreEqual(TLimitedText.DefaultLength, Text.Length);
     Assert.IsTrue(IsTruncated);
     Assert.AreEqual<Int64>(LongText.Length, Size);
   finally
@@ -376,7 +409,7 @@ end;
 
 procedure TFilesToolsTests.OneDriveRead_TextOfExactlyTheLimit_IsNotTruncated;
 begin
-  const FittingText = StringOfChar(Filler, TLimitedText.MaximumBytes);
+  const FittingText = StringOfChar(Filler, TLimitedText.DefaultLength);
   FTransport.Respond(200, DriveTextJson);
   FTransport.Respond(200, FittingText);
   const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
@@ -387,10 +420,10 @@ begin
     const Text = CallResult.GetValue<string>(TextBlockPath);
     const Answer = TToolCall.Structured(CallResult);
     const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
-    const SaysCutOff = Header.Contains(CutOffNotice);
+    const SaysToReadOn = Header.Contains(ReadOnNotice);
 
-    Assert.IsFalse(SaysCutOff);
-    Assert.AreEqual(TLimitedText.MaximumBytes, Text.Length);
+    Assert.IsFalse(SaysToReadOn);
+    Assert.AreEqual(TLimitedText.DefaultLength, Text.Length);
     Assert.IsFalse(IsTruncated);
   finally
     CallResult.Free;
@@ -399,7 +432,7 @@ end;
 
 procedure TFilesToolsTests.OneDriveRead_MultibyteTextOverTheLimit_IsCutBetweenCharacters;
 begin
-  const FittingCount = TLimitedText.MaximumBytes div EuroSignSize;
+  const FittingCount = TLimitedText.DefaultLength div EuroSignSize;
   const FittingText = StringOfChar(EuroSign, FittingCount);
   const LongText = FittingText + EuroSign;
   FTransport.Respond(200, DriveTextJson);
@@ -414,6 +447,185 @@ begin
 
     Assert.AreEqual(FittingText, Text);
     Assert.IsTrue(IsTruncated);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveRead_OffsetOfEachEarlierAnswer_ReadsTheWholeText;
+begin
+  const LongText = TLimitedTextCheck.CreatePairsOverTheLimit;
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, LongText);
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, LongText);
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(Tool);
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, OneDriveNotesFromOffsetFormat, TextBlockPath, LongText);
+end;
+
+procedure TFilesToolsTests.SharePointRead_OffsetOfEachEarlierAnswer_ReadsTheWholeText;
+begin
+  const LongText = TLimitedTextCheck.CreatePairsOverTheLimit;
+  FTransport.Respond(200, TextFileJson);
+  FTransport.Respond(200, LongText);
+  FTransport.Respond(200, TextFileJson);
+  FTransport.Respond(200, LongText);
+  const Tool: IMCPTool = TSharePointReadFileTool.Create(FServices);
+  const ArgumentsFormat = Format(SharePointFileFromOffsetFormat, ['i1']);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(Tool);
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, ArgumentsFormat, TextBlockPath, LongText);
+end;
+
+procedure TFilesToolsTests.SharePointReadPage_OffsetOfEachEarlierAnswer_ReadsTheWholeContent;
+begin
+  const LongHtml = TLimitedTextCheck.CreatePairsOverTheLimit;
+  const PageJson = Format(PageFormat, [LongHtml]);
+  FTransport.Respond(200, PageJson);
+  FTransport.Respond(200, PageJson);
+  const Tool: IMCPTool = TSharePointReadPageTool.Create(FServices);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(Tool);
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","site_id":"site1","page_id":"pg1","offset":%d}', 'structuredContent.content_html', LongHtml);
+end;
+
+procedure TFilesToolsTests.OneDriveRead_OffsetOfTheEarlierAnswer_SaysWhichPieceFollows;
+begin
+  const LongText = TLimitedTextCheck.CreateTextOverTheLimit;
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, LongText);
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+  const ArgumentsJson = Format(OneDriveNotesFromOffsetFormat, [TLimitedText.DefaultLength]);
+  const ExpectedPiece = Format('bytes %d up to %d of %d', [TLimitedText.DefaultLength, LongText.Length, LongText.Length]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    const Header = TToolCall.Text(CallResult);
+    const Text = CallResult.GetValue<string>(TextBlockPath);
+    const Answer = TToolCall.Structured(CallResult);
+    const SaysToReadOn = Header.Contains(ReadOnNotice);
+
+    Assert.Contains(Header, ExpectedPiece);
+    Assert.IsFalse(SaysToReadOn);
+    Assert.AreEqual(Filler, Text);
+    TLimitedTextCheck.AssertComplete(Answer, LongText.Length);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.SharePointRead_OffsetOnAnEmbeddedResource_IsRefused;
+begin
+  FTransport.Respond(200, WordFileJson);
+  FTransport.RespondBytes(200, [1, 2, 3, 4]);
+  const Tool: IMCPTool = TSharePointReadFileTool.Create(FServices);
+  const ArgumentsFormat = Format(SharePointFileFromOffsetFormat, ['i2']);
+  const ArgumentsJson = Format(ArgumentsFormat, [1]);
+
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, 'embedded resource');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveRead_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  // The euro sign takes bytes 6, 7 and 8.
+  const Notes = 'Price ' + EuroSign + ' 100 a day';
+  const NotesSize = TEncoding.UTF8.GetByteCount(Notes);
+  FTransport.Respond(200, DriveTextJson);
+  FTransport.Respond(200, Notes);
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+  const ExpectedPiece = Format('bytes 6 up to 13 of %d', [NotesSize]);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","path":"notes.txt","offset":6,"max_length":7}');
+  try
+    const Header = TToolCall.Text(CallResult);
+    const Text = CallResult.GetValue<string>(TextBlockPath);
+    const Answer = TToolCall.Structured(CallResult);
+    const IsTruncated = Answer.GetValue<Boolean>(TLimitedTextCheck.TruncatedMember);
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+
+    Assert.AreEqual(EuroSign + ' 100', Text);
+    Assert.IsTrue(IsTruncated);
+    Assert.AreEqual<Int64>(13, NextOffset);
+    Assert.Contains(Header, ExpectedPiece);
+    Assert.Contains(Header, 'offset 13 to read on');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveRead_SmallMaxLength_ReadsTheWholeText;
+begin
+  const Notes = 'Price ' + EuroSign + ' 100, ' + EuroSign + EuroSign + ' a day';
+  const NotesSize = TEncoding.UTF8.GetByteCount(Notes);
+
+  // A piece of two bytes or of one euro sign: never more calls than the text has bytes.
+  for var Index := 1 to NotesSize do
+  begin
+    FTransport.Respond(200, DriveTextJson);
+    FTransport.Respond(200, Notes);
+  end;
+  const Tool: IMCPTool = TOneDriveReadTool.Create(FServices);
+
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","path":"notes.txt","offset":%d,"max_length":2}', TextBlockPath, Notes);
+end;
+
+procedure TFilesToolsTests.SharePointRead_MaxLengthOverTheUpperBound_IsRefused;
+begin
+  FTransport.Respond(200, TextFileJson);
+  FTransport.Respond(200, 'Hello');
+  const Tool: IMCPTool = TSharePointReadFileTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","site_id":"site1","item_id":"i1","max_length":1048577}');
+  try
+    TLimitedTextCheck.AssertRefused(CallResult, 'max_length is 1048577');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.SharePointRead_MaxLengthOnAnEmbeddedResource_ReturnsTheWholeResource;
+begin
+  FTransport.Respond(200, WordFileJson);
+  FTransport.RespondBytes(200, [1, 2, 3, 4]);
+  const Tool: IMCPTool = TSharePointReadFileTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","site_id":"site1","item_id":"i2","max_length":2}');
+  try
+    const IsError = TToolCall.IsError(CallResult);
+    const CallText = CallResult.ToJSON;
+    Assert.IsFalse(IsError, CallText);
+
+    const Blob = CallResult.GetValue<string>('content[1].resource.blob');
+    const Answer = TToolCall.Structured(CallResult);
+
+    Assert.AreEqual('AQIDBA==', Blob);
+    TLimitedTextCheck.AssertComplete(Answer, 0);
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.SharePointReadPage_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  const PageJson = Format(PageFormat, ['Welcome to the site']);
+  FTransport.Respond(200, PageJson);
+  const Tool: IMCPTool = TSharePointReadPageTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","site_id":"site1","page_id":"pg1","offset":8,"max_length":2}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Content = Answer.GetValue<string>('content_html');
+    const NextOffset = Answer.GetValue<Int64>(NextOffsetMember);
+
+    Assert.AreEqual('to', Content);
+    Assert.AreEqual<Int64>(10, NextOffset);
   finally
     CallResult.Free;
   end;

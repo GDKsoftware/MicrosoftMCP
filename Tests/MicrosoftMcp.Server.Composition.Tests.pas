@@ -43,6 +43,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.JSON,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Files.Support;
 
 const
@@ -58,13 +59,14 @@ const
 procedure TServerCompositionTests.Setup;
 begin
   var Settings := Default(TServerSettings);
-  Settings.ResourceUri     := ResourceUri;
-  Settings.AuthIssuer      := Issuer;
-  Settings.AuthInternalUrl := 'http://127.0.0.1:1';
-  Settings.ServiceId       := 'microsoftmcp';
-  Settings.ServiceSecret   := 'test-secret';
-  Settings.Port            := 0;
-  Settings.Store           := TServerStoreKind.Memory;
+  Settings.ResourceUri      := ResourceUri;
+  Settings.AuthIssuer       := Issuer;
+  Settings.AuthInternalUrl  := 'http://127.0.0.1:1';
+  Settings.ServiceId        := 'microsoftmcp';
+  Settings.ServiceSecret    := 'test-secret';
+  Settings.Port             := 0;
+  Settings.Store            := TServerStoreKind.Memory;
+  Settings.DefaultMaxLength := TLimitedText.DefaultLength;
 
   FComposition := TServerComposition.Create(Settings);
   FComposition.Start;

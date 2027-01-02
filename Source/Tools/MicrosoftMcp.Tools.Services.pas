@@ -23,13 +23,21 @@ type
     FMailboxes: IMailboxService;
     FAccounts: IUpstreamAccounts;
     FAccountPageUrl: string;
+    FDefaultMaxLength: Int64;
 
   public
+    // Reads long text with TLimitedText.DefaultLength.
     constructor Create(const MailboxRepository: IMailboxRepository;
                        const Accounts: IUpstreamAccounts;
                        const GraphClients: IGraphClientFactory;
                        const Confirmations: IConfirmations;
-                       const AccountPageUrl: string);
+                       const AccountPageUrl: string); overload;
+    constructor Create(const MailboxRepository: IMailboxRepository;
+                       const Accounts: IUpstreamAccounts;
+                       const GraphClients: IGraphClientFactory;
+                       const Confirmations: IConfirmations;
+                       const AccountPageUrl: string;
+                       const DefaultMaxLength: Int64); overload;
     destructor Destroy; override;
 
     function Resolver: IMailboxResolver;
@@ -38,12 +46,14 @@ type
     function Mailboxes: IMailboxService;
     function Accounts: IUpstreamAccounts;
     function AccountPageUrl: string;
+    function DefaultMaxLength: Int64;
     function Errors: TGraphErrorTranslator;
   end;
 
 implementation
 
 uses
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Mailbox.Resolver,
   MicrosoftMcp.Mailbox.Access.Interfaces,
   MicrosoftMcp.Mailbox.Access,
@@ -57,14 +67,25 @@ constructor TToolServices.Create(const MailboxRepository: IMailboxRepository;
                                  const Confirmations: IConfirmations;
                                  const AccountPageUrl: string);
 begin
+  Create(MailboxRepository, Accounts, GraphClients, Confirmations, AccountPageUrl, TLimitedText.DefaultLength);
+end;
+
+constructor TToolServices.Create(const MailboxRepository: IMailboxRepository;
+                                 const Accounts: IUpstreamAccounts;
+                                 const GraphClients: IGraphClientFactory;
+                                 const Confirmations: IConfirmations;
+                                 const AccountPageUrl: string;
+                                 const DefaultMaxLength: Int64);
+begin
   inherited Create;
 
-  FErrors         := TGraphErrorTranslator.Create(AccountPageUrl);
-  FResolver       := TMailboxResolver.Create(MailboxRepository, Accounts, AccountPageUrl);
-  FGraphClients   := GraphClients;
-  FConfirmations  := Confirmations;
-  FAccounts       := Accounts;
-  FAccountPageUrl := AccountPageUrl;
+  FErrors           := TGraphErrorTranslator.Create(AccountPageUrl);
+  FResolver         := TMailboxResolver.Create(MailboxRepository, Accounts, AccountPageUrl);
+  FGraphClients     := GraphClients;
+  FConfirmations    := Confirmations;
+  FAccounts         := Accounts;
+  FAccountPageUrl   := AccountPageUrl;
+  FDefaultMaxLength := DefaultMaxLength;
 
   const Access: IMailboxAccess = TMailboxAccess.Create(GraphClients, FErrors);
   FMailboxes := TMailboxService.Create(MailboxRepository, Accounts, Access, AccountPageUrl);
@@ -107,6 +128,11 @@ end;
 function TToolServices.AccountPageUrl: string;
 begin
   Result := FAccountPageUrl;
+end;
+
+function TToolServices.DefaultMaxLength: Int64;
+begin
+  Result := FDefaultMaxLength;
 end;
 
 function TToolServices.Errors: TGraphErrorTranslator;

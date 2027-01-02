@@ -8,7 +8,8 @@ uses
   MSGraph.Graph.Http,
   MSGraph.Graph.Drive.Types,
   MSGraph.Graph.SharePoint.Interfaces,
-  MicrosoftMcp.Mailbox.Resolver.Interfaces;
+  MicrosoftMcp.Mailbox.Resolver.Interfaces,
+  MicrosoftMcp.Tools.LimitedText;
 
 type
   // Helpers the SharePoint and OneDrive tools share: the 10 MB rule, text detection, the answer of a file read and the
@@ -19,6 +20,8 @@ type
     class function HasTextExtension(const Name: string): Boolean; static;
     class function HasNulByte(const Bytes: TBytes): Boolean; static;
     class function DecodeText(const Bytes: TBytes): string; static;
+    class function ReadText(const Name: string; const Bytes: TBytes; const IsTextContent: Boolean; const Range: TTextRange): TLimitedText; static;
+    class function AddPieceNotice(const Header: string; const Offset: Int64; const Content: TLimitedText): string; static;
 
   public
     const MaximumBytes = 10 * 1024 * 1024;
@@ -36,8 +39,10 @@ type
     class function IsText(const MimeType, Name: string; const Bytes: TBytes): Boolean; static;
 
     // Text goes into a text block, anything else into an embedded resource; the structured content describes both.
-    // Text over TLimitedText.MaximumBytes is cut off, which the first text block and the structured content say.
-    class function ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Note: string): TValue; static;
+    // Of text the answer carries the piece Range asks for; the first text block and the structured content say which
+    // piece it is. Raises EToolArgumentError for a range TLimitedText refuses and for an offset on an embedded
+    // resource, which always comes whole.
+    class function ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Range: TTextRange; const Note: string): TValue; static;
 
     // An item of a OneDrive for a summary: file or folder, its name and its path.
     class function ItemText(const Item: TGraphDriveItem; const Path: string): string; static;
@@ -54,7 +59,6 @@ uses
   MCPServer.Tool.Result,
   MCPServer.Serializer,
   MSGraph.Graph.SharePoint,
-  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Exceptions,
   MicrosoftMcp.Tools.Account.Support,
   MicrosoftMcp.Tools.Files.Types;
@@ -78,7 +82,9 @@ const
 resourcestring
   TooLarge = 'The file "%s" is %d bytes; files over 10 MB cannot be read or uploaded through this tool.';
   Described = 'File "%s", %s, %d bytes, as %s.';
-  DescribedTruncated = '%s The text is cut off: only its first %d bytes follow.';
+  DescribedPiece = '%s The text below is bytes %d up to %d of %d.';
+  DescribedMore = '%s Call again with offset %d to read on.';
+  OffsetOnResource = 'offset applies to text; "%s" comes as an embedded resource, so read it without offset.';
   AsText = 'text';
   AsResource = 'an embedded resource';
   RootPath = 'Give the path of a file or folder in path; the root of the OneDrive itself cannot be used here.';
@@ -166,20 +172,14 @@ begin
     Result := Result.Substring(1);
 end;
 
-class function TFilesSupport.ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Note: string): TValue;
+class function TFilesSupport.ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Range: TTextRange; const Note: string): TValue;
 begin
   var ContentType := MimeType;
   if ContentType.IsEmpty then
     ContentType := DefaultContentType;
 
   const IsTextContent = IsText(MimeType, Name, Bytes);
-
-  var Content := Default(TLimitedText);
-  if IsTextContent then
-  begin
-    const Decoded = DecodeText(Bytes);
-    Content := TLimitedText.Create(Decoded);
-  end;
+  const Content = ReadText(Name, Bytes, IsTextContent, Range);
 
   const Info = TFileReadInfo.Create;
   try
@@ -187,8 +187,8 @@ begin
     Info.ContentType := ContentType;
     Info.Size        := Length(Bytes);
     Info.IsText      := IsTextContent;
-    Info.Truncated   := Content.IsTruncated;
     Info.Note        := Note;
+    Info.DescribePiece(Content);
 
     const Structured = TJSONObject.Create;
     TMCPSerializer.Serialize(Info, Structured);
@@ -198,8 +198,7 @@ begin
       Kind := AsText;
 
     var Header := Format(Described, [Name, ContentType, Length(Bytes), Kind]);
-    if Content.IsTruncated then
-      Header := Format(DescribedTruncated, [Header, TLimitedText.MaximumBytes]);
+    Header := AddPieceNotice(Header, Range.Offset, Content);
 
     if not Note.IsEmpty then
       Header := Format(HeaderWithNoteFormat, [Header, sLineBreak, Note]);
@@ -218,6 +217,33 @@ begin
   finally
     Info.Free;
   end;
+end;
+
+class function TFilesSupport.ReadText(const Name: string; const Bytes: TBytes; const IsTextContent: Boolean; const Range: TTextRange): TLimitedText;
+begin
+  const HasOffset = (Range.Offset <> 0);
+  const IsOffsetOnResource = (HasOffset and not IsTextContent);
+  if IsOffsetOnResource then
+    raise EToolArgumentError.CreateFmt(OffsetOnResource, [Name]);
+
+  // An embedded resource has no text: its piece is empty and nothing follows it.
+  var Decoded := '';
+  if IsTextContent then
+    Decoded := DecodeText(Bytes);
+
+  Result := TLimitedText.Create(Decoded, Range);
+end;
+
+class function TFilesSupport.AddPieceNotice(const Header: string; const Offset: Int64; const Content: TLimitedText): string;
+begin
+  const IsWholeText = ((Offset = 0) and not Content.IsTruncated);
+  if IsWholeText then
+    Exit(Header);
+
+  Result := Format(DescribedPiece, [Header, Offset, Content.NextOffset, Content.FullSize]);
+
+  if Content.IsTruncated then
+    Result := Format(DescribedMore, [Result, Content.NextOffset]);
 end;
 
 class function TFilesSupport.ItemText(const Item: TGraphDriveItem; const Path: string): string;

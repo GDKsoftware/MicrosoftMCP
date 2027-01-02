@@ -17,6 +17,7 @@ type
     class function ReadOptional(const ReadVariable: TEnvironmentReader; const Name, DefaultValue: string): string; static;
     class function ReadPort(const ReadVariable: TEnvironmentReader): Word; static;
     class function ReadStore(const ReadVariable: TEnvironmentReader): TServerStoreKind; static;
+    class function ReadDefaultMaxLength(const ReadVariable: TEnvironmentReader): Int64; static;
     class function ReadMigrationsPath(const ReadVariable: TEnvironmentReader; const ExecutableFolder: string): string; static;
     class function FindMigrationsFolder(const ExecutableFolder: string): string; static;
     class function WithoutTrailingSlash(const Url: string): string; static;
@@ -33,6 +34,8 @@ type
     MigrationsPath: string;
     // Signs the requestState tokens of the MCP library; empty means the composition generates a key per process.
     RequestStateKey: string;
+    // Bytes of a long text in one tool answer when the client passes no max_length.
+    DefaultMaxLength: Int64;
 
     class function FromEnvironment: TServerSettings; static;
 
@@ -45,6 +48,7 @@ implementation
 uses
   System.SysUtils,
   System.IOUtils,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Server.Exceptions;
 
 const
@@ -58,6 +62,7 @@ const
   DatabaseVariable = 'MICROSOFTMCP_DB';
   MigrationsVariable = 'MICROSOFTMCP_MIGRATIONS';
   RequestStateKeyVariable = 'MICROSOFTMCP_REQUEST_STATE_KEY';
+  DefaultMaxLengthVariable = 'MICROSOFTMCP_DEFAULT_MAX_LENGTH';
 
   DefaultAuthInternalUrl = 'http://127.0.0.1:8101';
   DefaultPort = 8090;
@@ -108,6 +113,7 @@ begin
 
   Result.MigrationsPath := ReadMigrationsPath(ReadVariable, ExecutableFolder);
   Result.RequestStateKey := ReadOptional(ReadVariable, RequestStateKeyVariable, '');
+  Result.DefaultMaxLength := ReadDefaultMaxLength(ReadVariable);
 end;
 
 class function TServerSettings.ReadRequired(const ReadVariable: TEnvironmentReader; const Name: string): string;
@@ -156,6 +162,20 @@ begin
   begin
     raise EServerConfiguration.CreateFmt(InvalidVariable, [StoreVariable]);
   end;
+end;
+
+class function TServerSettings.ReadDefaultMaxLength(const ReadVariable: TEnvironmentReader): Int64;
+begin
+  const Value = ReadVariable(DefaultMaxLengthVariable).Trim;
+  if Value.IsEmpty then
+    Exit(TLimitedText.DefaultLength);
+
+  var MaximumLength: Int64;
+  const IsValidLength = (TryStrToInt64(Value, MaximumLength) and TLimitedText.IsValidLength(MaximumLength));
+  if not IsValidLength then
+    raise EServerConfiguration.CreateFmt(InvalidVariable, [DefaultMaxLengthVariable]);
+
+  Result := MaximumLength;
 end;
 
 class function TServerSettings.ReadMigrationsPath(const ReadVariable: TEnvironmentReader; const ExecutableFolder: string): string;

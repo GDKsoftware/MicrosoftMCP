@@ -43,6 +43,12 @@ type
     procedure ContactsGet_NotesOverTheLimit_AreTruncated;
 
     [Test]
+    procedure ContactsGet_OffsetOfEachEarlierAnswer_ReadsAllNotes;
+
+    [Test]
+    procedure ContactsGet_OffsetWithMaxLength_ReturnsThatPiece;
+
+    [Test]
     procedure ContactsCreateSendsFields;
 
     [Test]
@@ -104,6 +110,7 @@ const
   OwnSlug = 'gdk';
   ContactJson = '{"id":"c1","givenName":"Anna","surname":"Jansen","displayName":"Anna Jansen","emailAddresses":[{"address":"anna@other.example.test"}],' +
                 '"businessPhones":["+31 20 1234567"],"mobilePhone":"+31 6 12345678","companyName":"Other BV","jobTitle":"Buyer"}';
+  ContactWithNotesFormat = '{"id":"c1","displayName":"Anna Jansen","personalNotes":"%s"}';
 
 { TContactsToolsTests }
 
@@ -199,7 +206,7 @@ end;
 procedure TContactsToolsTests.ContactsGet_NotesOverTheLimit_AreTruncated;
 begin
   const LongNotes = TLimitedTextCheck.CreateTextOverTheLimit;
-  const ContactWithNotesJson = Format('{"id":"c1","displayName":"Anna Jansen","personalNotes":"%s"}', [LongNotes]);
+  const ContactWithNotesJson = Format(ContactWithNotesFormat, [LongNotes]);
   FTransport.Respond(200, ContactWithNotesJson);
   const Tool: IMCPTool = TContactsGetTool.Create(FServices);
 
@@ -208,6 +215,37 @@ begin
     const Answer = TToolCall.Structured(CallResult);
 
     TLimitedTextCheck.AssertTruncated(Answer, 'personal_notes');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TContactsToolsTests.ContactsGet_OffsetOfEachEarlierAnswer_ReadsAllNotes;
+begin
+  const LongNotes = TLimitedTextCheck.CreatePairsOverTheLimit;
+  const ContactWithNotesJson = Format(ContactWithNotesFormat, [LongNotes]);
+  FTransport.Respond(200, ContactWithNotesJson);
+  FTransport.Respond(200, ContactWithNotesJson);
+  const Tool: IMCPTool = TContactsGetTool.Create(FServices);
+
+  TLimitedTextCheck.AssertSchemasDescribeReadingOn(Tool);
+  TLimitedTextCheck.AssertPiecesAreTheText(Tool, Kees, '{"mailbox":"gdk","contact_id":"c1","offset":%d}', 'structuredContent.personal_notes', LongNotes);
+end;
+
+procedure TContactsToolsTests.ContactsGet_OffsetWithMaxLength_ReturnsThatPiece;
+begin
+  const ContactWithNotesJson = Format(ContactWithNotesFormat, ['Met at the fair']);
+  FTransport.Respond(200, ContactWithNotesJson);
+  const Tool: IMCPTool = TContactsGetTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","contact_id":"c1","offset":4,"max_length":2}');
+  try
+    const Answer = TToolCall.Structured(CallResult);
+    const Notes = Answer.GetValue<string>('personal_notes');
+    const NextOffset = Answer.GetValue<Int64>('next_offset');
+
+    Assert.AreEqual('at', Notes);
+    Assert.AreEqual<Int64>(6, NextOffset);
   finally
     CallResult.Free;
   end;
