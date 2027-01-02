@@ -613,8 +613,8 @@ end;
 
 function TServerComposition.RequestStateKey: string;
 begin
-  // No tool of this server uses requestState, but the library warns about a missing key. Without a configured key
-  // each process signs with its own random key, which is what the library would do and fine for a single instance.
+  // The requestState carries a confirmation question to the client and back. Without a configured key each process
+  // signs with its own random key, which fits: a pending confirmation lives in the memory of one process.
   Result := FSettings.RequestStateKey;
   if Result.IsEmpty then
   begin

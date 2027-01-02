@@ -46,7 +46,7 @@ uses
 
 resourcestring
   ToolDescription = 'Forwards a message to other people straight away. This reaches other people and cannot be undone, so it needs confirmation: ' +
-                    'the first call returns a summary and a confirmation_token. To review the text first, use mail_create_forward_draft.';
+                    'the client asks the user, or the first call returns a summary and a confirmation_token. To review the text first, use mail_create_forward_draft.';
   SummaryFormat = 'Forward the message with subject "%s" from mailbox %s to %s%s.%s';
   AttachmentsNote = ' The attachments of the message go along.';
   NotForwarded = 'The message was not forwarded.';

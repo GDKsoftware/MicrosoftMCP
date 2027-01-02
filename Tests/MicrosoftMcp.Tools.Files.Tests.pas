@@ -26,6 +26,7 @@ type
     procedure AddMailbox(const Slug: string; const Kind: TMailboxKind; const Address: string);
     function Call(const Tool: IMCPTool; const ArgumentsJson: string): TJSONObject;
     function CountRequests(const Method: string): Integer;
+    function SummaryOf(const Tool: IMCPTool; const ArgumentsJson: string): string;
 
   public
     [Setup]
@@ -89,7 +90,16 @@ type
     procedure OneDriveUploadSendsBase64Content;
 
     [Test]
-    procedure OneDriveUploadReplacesOnlyWhenAsked;
+    procedure OneDriveUploadWithoutOverwriteRunsImmediately;
+
+    [Test]
+    procedure OneDriveUploadOverExistingFileNeedsConfirmation;
+
+    [Test]
+    procedure OneDriveUploadWithOverwriteToNewPathRunsImmediately;
+
+    [Test]
+    procedure OneDriveUploadAfterNoStaysUndoneWhenTheFileIsGone;
 
     [Test]
     procedure OneDriveUploadRejectsBothContentFields;
@@ -102,6 +112,12 @@ type
 
     [Test]
     procedure OneDriveCreateFolderPostsFolder;
+
+    [Test]
+    procedure OneDriveMoveNeedsConfirmation;
+
+    [Test]
+    procedure OneDriveRenameSummaryNamesTheNewName;
 
     [Test]
     procedure OneDriveMoveKeepsNameWhenOnlyParentGiven;
@@ -163,6 +179,9 @@ const
   DriveTextJson = '{"id":"d1","name":"notes.txt","size":5,"file":{"mimeType":"text/plain"},"@microsoft.graph.downloadUrl":"https://download.example.test/d1"}';
   DriveHugeJson = '{"id":"d2","name":"video.mp4","size":11000000,"file":{"mimeType":"video/mp4"},"@microsoft.graph.downloadUrl":"https://download.example.test/d2"}';
   DriveFolderJson = '{"id":"d3","name":"Docs","size":0,"folder":{"childCount":2},"parentReference":{"id":"root-id"}}';
+  ExistingFileJson = '{"id":"d1","name":"a.txt","size":120,"lastModifiedDateTime":"2026-11-02T10:00:00Z","file":{"mimeType":"text/plain"}}';
+  MovableFileJson = '{"id":"d1","name":"notes.txt","size":5,"file":{"mimeType":"text/plain"},"parentReference":{"id":"old-parent"}}';
+  NotFoundJson = '{"error":{"code":"itemNotFound","message":"The resource could not be found."}}';
   UploadedJson = '{"id":"u1","name":"a.txt","size":5,"file":{"mimeType":"text/plain"}}';
   MaximumBytes = 10 * 1024 * 1024;
   PageFormat = '{"id":"pg1","title":"Welcome","canvasLayout":{"horizontalSections":[{"columns":[{"webparts":[{"innerHtml":"%s"}]}]}]}}';
@@ -235,6 +254,17 @@ begin
   begin
     if FTransport.RequestAt(Index).Method = Method then
       Inc(Result);
+  end;
+end;
+
+function TFilesToolsTests.SummaryOf(const Tool: IMCPTool; const ArgumentsJson: string): string;
+begin
+  const CallResult = Call(Tool, ArgumentsJson);
+  try
+    Assert.IsTrue(TToolCall.Structured(CallResult).GetValue<Boolean>('confirmation_required'), CallResult.ToJSON);
+    Result := TToolCall.Structured(CallResult).GetValue<string>('summary');
+  finally
+    CallResult.Free;
   end;
 end;
 
@@ -544,18 +574,81 @@ begin
   end;
 end;
 
-procedure TFilesToolsTests.OneDriveUploadReplacesOnlyWhenAsked;
+procedure TFilesToolsTests.OneDriveUploadWithoutOverwriteRunsImmediately;
 begin
   FTransport.Respond(201, UploadedJson);
   const Tool: IMCPTool = TOneDriveUploadTool.Create(FServices);
 
-  const KeepResult = Call(Tool, '{"mailbox":"gdk","path":"a.txt","content":"x"}');
-  KeepResult.Free;
-  Assert.Contains(FTransport.LastRequest.Url, 'conflictBehavior=fail');
+  const CallResult = Call(Tool, '{"mailbox":"gdk","path":"a.txt","content":"x"}');
+  try
+    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.AreEqual('uploaded', TToolCall.Structured(CallResult).GetValue<string>('status'));
+    Assert.AreEqual(1, FTransport.RequestCount);
+    Assert.Contains(FTransport.LastRequest.Url, 'conflictBehavior=fail');
+  finally
+    CallResult.Free;
+  end;
+end;
 
-  const ReplaceResult = Call(Tool, '{"mailbox":"gdk","path":"a.txt","content":"x","overwrite":true}');
-  ReplaceResult.Free;
-  Assert.Contains(FTransport.LastRequest.Url, 'conflictBehavior=replace');
+procedure TFilesToolsTests.OneDriveUploadOverExistingFileNeedsConfirmation;
+begin
+  FTransport.Respond(200, ExistingFileJson);
+  FTransport.Respond(200, ExistingFileJson);
+  FTransport.Respond(201, UploadedJson);
+  const Tool: IMCPTool = TOneDriveUploadTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","path":"Notes/a.txt","content":"Hello","overwrite":true}';
+
+  const Summary = SummaryOf(Tool, Arguments);
+  Assert.Contains(Summary, 'Replace the file "a.txt" (Notes/a.txt)');
+  Assert.Contains(Summary, WorkUpn);
+  Assert.Contains(Summary, 'new content of 5 bytes');
+  Assert.Contains(Summary, '120 bytes, last modified 2026-11-02T10:00:00Z');
+  Assert.AreEqual(0, CountRequests('PUT'), 'Nothing is replaced before the confirmation');
+
+  const Replaced = TToolCall.Confirm(Tool, Kees, Arguments);
+  try
+    Assert.IsFalse(TToolCall.IsError(Replaced), Replaced.ToJSON);
+    Assert.AreEqual(1, CountRequests('PUT'));
+    Assert.Contains(FTransport.LastRequest.Url, 'conflictBehavior=replace');
+  finally
+    Replaced.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveUploadWithOverwriteToNewPathRunsImmediately;
+begin
+  FTransport.Respond(404, NotFoundJson);
+  FTransport.Respond(201, UploadedJson);
+  const Tool: IMCPTool = TOneDriveUploadTool.Create(FServices);
+
+  const CallResult = Call(Tool, '{"mailbox":"gdk","path":"a.txt","content":"x","overwrite":true}');
+  try
+    Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
+    Assert.AreEqual('uploaded', TToolCall.Structured(CallResult).GetValue<string>('status'));
+    Assert.AreEqual(1, CountRequests('PUT'));
+    Assert.Contains(FTransport.LastRequest.Url, 'conflictBehavior=replace');
+  finally
+    CallResult.Free;
+  end;
+end;
+
+procedure TFilesToolsTests.OneDriveUploadAfterNoStaysUndoneWhenTheFileIsGone;
+begin
+  FTransport.Respond(200, ExistingFileJson);
+  FTransport.Respond(200, ExistingFileJson);
+  FTransport.Respond(404, NotFoundJson);
+  FTransport.Respond(201, UploadedJson);
+  const Tool: IMCPTool = TOneDriveUploadTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","path":"Notes/a.txt","content":"Hello","overwrite":true}';
+  const Question = TToolCall.Ask(Tool, Kees, Arguments);
+
+  const CallResult = TToolCall.Answer(Tool, Kees, Arguments, Question, TToolCall.No);
+  try
+    Assert.IsFalse(TToolCall.Structured(CallResult).GetValue<Boolean>('carried_out'));
+    Assert.AreEqual(0, CountRequests('PUT'), 'A no must hold when the path is free by the time it arrives');
+  finally
+    CallResult.Free;
+  end;
 end;
 
 procedure TFilesToolsTests.OneDriveUploadRejectsBothContentFields;
@@ -617,16 +710,38 @@ begin
   end;
 end;
 
-procedure TFilesToolsTests.OneDriveMoveKeepsNameWhenOnlyParentGiven;
+procedure TFilesToolsTests.OneDriveMoveNeedsConfirmation;
 begin
-  FTransport.Respond(200, '{"id":"d1","name":"notes.txt","size":5,"file":{"mimeType":"text/plain"},"parentReference":{"id":"old-parent"}}');
-  FTransport.Respond(200, '{"id":"d1","name":"notes.txt","size":5,"file":{"mimeType":"text/plain"}}');
+  FTransport.Respond(200, MovableFileJson);
   const Tool: IMCPTool = TOneDriveMoveTool.Create(FServices);
 
-  const CallResult = Call(Tool, '{"mailbox":"gdk","path":"notes.txt","new_parent_id":"new-parent"}');
+  const Summary = SummaryOf(Tool, '{"mailbox":"gdk","path":"Docs/notes.txt","new_parent_id":"new-parent","new_name":"plan.txt"}');
+
+  Assert.Contains(Summary, 'Move the file "notes.txt" (Docs/notes.txt) to the folder with id new-parent and rename it to "plan.txt"');
+  Assert.Contains(Summary, WorkUpn);
+  Assert.AreEqual(0, CountRequests('PATCH'), 'Nothing moves before the confirmation');
+end;
+
+procedure TFilesToolsTests.OneDriveRenameSummaryNamesTheNewName;
+begin
+  FTransport.Respond(200, DriveFolderJson);
+  const Tool: IMCPTool = TOneDriveMoveTool.Create(FServices);
+
+  const Summary = SummaryOf(Tool, '{"mailbox":"gdk","path":"Docs","new_name":"Archive"}');
+
+  Assert.Contains(Summary, 'Rename the folder "Docs" (Docs) to "Archive"');
+end;
+
+procedure TFilesToolsTests.OneDriveMoveKeepsNameWhenOnlyParentGiven;
+begin
+  FTransport.Respond(200, MovableFileJson);
+  const Tool: IMCPTool = TOneDriveMoveTool.Create(FServices);
+
+  const CallResult = TToolCall.Confirm(Tool, Kees, '{"mailbox":"gdk","path":"notes.txt","new_parent_id":"new-parent"}');
   try
     Assert.IsFalse(TToolCall.IsError(CallResult), CallResult.ToJSON);
     Assert.AreEqual('PATCH', FTransport.LastRequest.Method);
+    Assert.AreEqual(1, CountRequests('PATCH'));
 
     const Body = TJSONObject.ParseJSONValue(FTransport.LastRequest.Body) as TJSONObject;
     try

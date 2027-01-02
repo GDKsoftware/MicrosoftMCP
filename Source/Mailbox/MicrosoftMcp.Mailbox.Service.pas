@@ -28,6 +28,8 @@ type
     function TakenSlugsOf(const UserId: string): ISet<string>;
     function DescribeMailboxes(const UserId: string): string;
     function DescribeAccounts(const Accounts: TArray<TRemoteAccount>): string;
+    function GetLinkedAccount(const UserId, AccountKey: string): TRemoteAccount;
+    function NewCheckedMailbox(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
     function NewMailbox(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
     function SuggestedSlug(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address: string): string;
     function GetAccessToken(const UserId: string; const Account: TRemoteAccount): string;
@@ -45,6 +47,7 @@ type
     function ListAvailable(const UserId: string): TArray<TMailboxRow>;
     function Get(const UserId, Slug: string): TMailbox;
     function GetAccount(const UserId, KeyOrUserName: string): TRemoteAccount;
+    function PreviewAdd(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
     function Add(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
     function Rename(const UserId, Slug, NewSlug, DisplayName: string): TMailbox;
     procedure Remove(const UserId, Slug: string);
@@ -281,26 +284,42 @@ begin
     Result := NoAccounts;
 end;
 
+function TMailboxService.PreviewAdd(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
+begin
+  const Account = GetLinkedAccount(UserId, AccountKey);
+
+  Result := NewCheckedMailbox(UserId, Account, Kind, Address, Slug, DisplayName);
+end;
+
 function TMailboxService.Add(const UserId, AccountKey: string; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
+begin
+  const Account = GetLinkedAccount(UserId, AccountKey);
+
+  Result := NewCheckedMailbox(UserId, Account, Kind, Address, Slug, DisplayName);
+
+  const AccessToken = GetAccessToken(UserId, Account);
+  GuardAccessible(Result, AccessToken);
+
+  FMailboxes.Save(Result);
+end;
+
+function TMailboxService.GetLinkedAccount(const UserId, AccountKey: string): TRemoteAccount;
 begin
   const Accounts = ListAccounts(UserId);
 
-  var Account: TRemoteAccount;
-  const IsLinked = TryFindAccount(Accounts, AccountKey, Account);
+  const IsLinked = TryFindAccount(Accounts, AccountKey, Result);
   if not IsLinked then
     raise EMailboxAccountUnknown.CreateFmt(UnknownAccountFormat, [AccountKey, DescribeAccounts(Accounts), FAccountPageUrl]);
+end;
 
+function TMailboxService.NewCheckedMailbox(const UserId: string; const Account: TRemoteAccount; const Kind: TMailboxKind; const Address, Slug, DisplayName: string): TMailbox;
+begin
   GuardAddress(Kind, Address);
   GuardDisplayName(DisplayName);
 
   Result := NewMailbox(UserId, Account, Kind, Address, Slug, DisplayName);
   GuardSlugValid(Result.Slug);
   GuardSlugFree(UserId, Result.Slug);
-
-  const AccessToken = GetAccessToken(UserId, Account);
-  GuardAccessible(Result, AccessToken);
-
-  FMailboxes.Save(Result);
 end;
 
 procedure TMailboxService.GuardAddress(const Kind: TMailboxKind; const Address: string);

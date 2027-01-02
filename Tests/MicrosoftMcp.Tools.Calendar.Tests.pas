@@ -103,6 +103,12 @@ type
     procedure RespondWithSendingNeedsConfirmation;
 
     [Test]
+    procedure RespondDeclineWithoutSendingNeedsConfirmation;
+
+    [Test]
+    procedure RespondManyDeclineWithoutSendingNeedsOneConfirmation;
+
+    [Test]
     procedure RespondManyWithoutSendingRunsImmediately;
 
     [Test]
@@ -683,6 +689,75 @@ begin
     Assert.Contains(FTransport.LastRequest.Url, '/me/events/e1/decline');
   finally
     Sent.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondDeclineWithoutSendingNeedsConfirmation;
+begin
+  FTransport.Respond(200, EventWithAttendees);
+  const Tool: IMCPTool = TCalendarRespondTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","event_id":"e1","response":"decline","send_response":false}';
+
+  const CallResult = Call(Tool, Arguments);
+  try
+    AssertNeedsConfirmation(CallResult);
+
+    const Summary = TToolCall.Structured(CallResult).GetValue<string>('summary');
+    Assert.Contains(Summary, 'Decline the invitation "Planning"');
+    Assert.Contains(Summary, 'without a response to the organizer');
+    Assert.AreEqual(0, CountRequests('POST'), 'Nothing is declined before the confirmation');
+  finally
+    CallResult.Free;
+  end;
+
+  const Declined = Confirm(Tool, Arguments);
+  try
+    Assert.AreEqual(1, CountRequests('POST'));
+    Assert.Contains(FTransport.LastRequest.Url, '/me/events/e1/decline');
+
+    const Body = LastRequestBody;
+    try
+      Assert.IsFalse(Body.GetValue<Boolean>('sendResponse'));
+    finally
+      Body.Free;
+    end;
+  finally
+    Declined.Free;
+  end;
+end;
+
+procedure TCalendarToolsTests.RespondManyDeclineWithoutSendingNeedsOneConfirmation;
+begin
+  FTransport.Respond(200, EventWithAttendees);
+  const Tool: IMCPTool = TCalendarRespondManyTool.Create(FServices);
+  const Arguments = '{"mailbox":"gdk","event_ids":["e1","e2"],"response":"decline"}';
+
+  const FirstAnswer = Call(Tool, Arguments);
+  try
+    AssertNeedsConfirmation(FirstAnswer);
+
+    const Summary = TToolCall.Structured(FirstAnswer).GetValue<string>('summary');
+    Assert.Contains(Summary, 'Decline 2 invitations');
+    Assert.Contains(Summary, 'without a response to the organizers');
+    Assert.Contains(Summary, '"Planning"');
+    Assert.AreEqual(0, CountRequests('POST'), 'Nothing is declined before the confirmation');
+  finally
+    FirstAnswer.Free;
+  end;
+
+  const SecondAnswer = Confirm(Tool, Arguments);
+  try
+    Assert.AreEqual(2, CountRequests('POST'));
+    Assert.AreEqual(2, TToolCall.Structured(SecondAnswer).GetValue<Integer>('succeeded'));
+
+    const Body = LastRequestBody;
+    try
+      Assert.IsFalse(Body.GetValue<Boolean>('sendResponse'));
+    finally
+      Body.Free;
+    end;
+  finally
+    SecondAnswer.Free;
   end;
 end;
 

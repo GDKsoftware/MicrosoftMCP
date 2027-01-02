@@ -78,7 +78,7 @@ uses
 
 resourcestring
   ToolDescription = 'Creates an event in a mailbox calendar. Without attendees it is created at once. With attendees they receive an ' +
-                    'invitation, which needs confirmation: the first call returns a summary and a confirmation_token.';
+                    'invitation, which needs confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Create the event "%s" (%s) in mailbox %s and send an invitation to %s. Its description: %s.';
   CreatedStatus = 'created';
 

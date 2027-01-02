@@ -32,7 +32,7 @@ const
 
 resourcestring
   ToolDescription = 'Deletes a message by moving it to the Deleted Items folder of its mailbox. It needs confirmation: ' +
-                    'the first call returns a summary and a confirmation_token.';
+                    'the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Delete the message with subject "%s" from %s in mailbox %s (it moves to Deleted Items).';
   DeletedStatus = 'moved to Deleted Items';
 

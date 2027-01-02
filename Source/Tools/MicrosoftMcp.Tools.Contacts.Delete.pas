@@ -29,7 +29,7 @@ uses
   MicrosoftMcp.Tools.Contacts.Support;
 
 resourcestring
-  ToolDescription = 'Deletes a contact from a mailbox. It needs confirmation: the first call returns a summary and a confirmation_token.';
+  ToolDescription = 'Deletes a contact from a mailbox. It needs confirmation: the client asks the user, or the first call returns a summary and a confirmation_token.';
   SummaryFormat = 'Delete the contact %s from mailbox %s.';
   DeletedStatus = 'deleted';
 

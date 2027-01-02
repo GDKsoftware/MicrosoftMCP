@@ -6,11 +6,13 @@ uses
   System.SysUtils,
   System.Rtti,
   MSGraph.Graph.Http,
+  MSGraph.Graph.Drive.Types,
   MSGraph.Graph.SharePoint.Interfaces,
   MicrosoftMcp.Mailbox.Resolver.Interfaces;
 
 type
-  // Helpers the SharePoint and OneDrive tools share: the 10 MB rule, text detection and the answer of a file read.
+  // Helpers the SharePoint and OneDrive tools share: the 10 MB rule, text detection, the answer of a file read and the
+  // texts of the confirmation summaries.
   TFilesSupport = class
   private
     class function HasTextMimeType(const MimeType: string): Boolean; static;
@@ -36,6 +38,12 @@ type
     // Text goes into a text block, anything else into an embedded resource; the structured content describes both.
     // Text over TLimitedText.MaximumBytes is cut off, which the first text block and the structured content say.
     class function ReadResult(const Name, MimeType: string; const Bytes: TBytes; const Note: string): TValue; static;
+
+    // An item of a OneDrive for a summary: file or folder, its name and its path.
+    class function ItemText(const Item: TGraphDriveItem; const Path: string): string; static;
+
+    // The summary followed by the remark that the account behind a shared mailbox is used; unchanged for an own mailbox.
+    class function WithAccountNote(const Summary: string; const Mailbox: TResolvedMailbox): string; static;
   end;
 
 implementation
@@ -48,6 +56,7 @@ uses
   MSGraph.Graph.SharePoint,
   MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Exceptions,
+  MicrosoftMcp.Tools.Account.Support,
   MicrosoftMcp.Tools.Files.Types;
 
 const
@@ -64,6 +73,7 @@ const
                                             '.ics', '.eml');
   ByteOrderMark = #$FEFF;
   HeaderWithNoteFormat = '%s%s%s';
+  SummaryWithNoteFormat = '%s %s';
 
 resourcestring
   TooLarge = 'The file "%s" is %d bytes; files over 10 MB cannot be read or uploaded through this tool.';
@@ -72,6 +82,8 @@ resourcestring
   AsText = 'text';
   AsResource = 'an embedded resource';
   RootPath = 'Give the path of a file or folder in path; the root of the OneDrive itself cannot be used here.';
+  FileItemFormat = 'file "%s" (%s)';
+  FolderItemFormat = 'folder "%s" (%s)';
 
 { TFilesSupport }
 
@@ -206,6 +218,24 @@ begin
   finally
     Info.Free;
   end;
+end;
+
+class function TFilesSupport.ItemText(const Item: TGraphDriveItem; const Path: string): string;
+begin
+  const IsFolder = (Item.Kind = TGraphDriveItemKind.FolderItem);
+  if IsFolder then
+    Result := Format(FolderItemFormat, [Item.Name, Path])
+  else
+    Result := Format(FileItemFormat, [Item.Name, Path]);
+end;
+
+class function TFilesSupport.WithAccountNote(const Summary: string; const Mailbox: TResolvedMailbox): string;
+begin
+  const Note = TAccountSupport.Note(Mailbox);
+  if Note.IsEmpty then
+    Result := Summary
+  else
+    Result := Format(SummaryWithNoteFormat, [Summary, Note]);
 end;
 
 end.
