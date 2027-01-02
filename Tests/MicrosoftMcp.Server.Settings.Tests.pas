@@ -49,6 +49,22 @@ type
 
     [Test]
     procedure RequestStateKeyIsOptional;
+
+    [Test]
+    procedure DefaultMaxLengthIsOptional;
+
+    [Test]
+    [TestCase('LowerBound', '1')]
+    [TestCase('InBetween', '20000')]
+    [TestCase('UpperBound', '1048576')]
+    procedure DefaultMaxLengthInsideTheRangeIsRead(const Value: string);
+
+    [Test]
+    [TestCase('Zero', '0')]
+    [TestCase('Negative', '-1')]
+    [TestCase('OneOverTheUpperBound', '1048577')]
+    [TestCase('NoNumber', '64k')]
+    procedure DefaultMaxLengthOutsideTheRangeRaisesWithoutTheValue(const Value: string);
   end;
 
 implementation
@@ -69,6 +85,7 @@ const
   DatabaseVariable = 'MICROSOFTMCP_DB';
   MigrationsVariable = 'MICROSOFTMCP_MIGRATIONS';
   RequestStateKeyVariable = 'MICROSOFTMCP_REQUEST_STATE_KEY';
+  DefaultMaxLengthVariable = 'MICROSOFTMCP_DEFAULT_MAX_LENGTH';
   ServiceSecret = 'secret-value-never-shown';
 
 { TServerSettingsTests }
@@ -142,6 +159,33 @@ begin
   FVariables[RequestStateKeyVariable] := ' shared-key ';
 
   Assert.AreEqual('shared-key', Load.RequestStateKey);
+end;
+
+procedure TServerSettingsTests.DefaultMaxLengthIsOptional;
+begin
+  const Settings = Load;
+
+  Assert.AreEqual<Int64>(65536, Settings.DefaultMaxLength);
+end;
+
+procedure TServerSettingsTests.DefaultMaxLengthInsideTheRangeIsRead(const Value: string);
+begin
+  FVariables[DefaultMaxLengthVariable] := Value;
+  const Expected = Value.ToInt64;
+
+  const Settings = Load;
+
+  Assert.AreEqual<Int64>(Expected, Settings.DefaultMaxLength);
+end;
+
+procedure TServerSettingsTests.DefaultMaxLengthOutsideTheRangeRaisesWithoutTheValue(const Value: string);
+begin
+  FVariables[DefaultMaxLengthVariable] := Value;
+
+  const Message = MessageOfFailedLoad;
+
+  Assert.IsTrue(Message.Contains(DefaultMaxLengthVariable), 'The message names the variable');
+  Assert.IsFalse(Message.Contains(Value), 'The message carries no value');
 end;
 
 procedure TServerSettingsTests.MissingServiceSecretRaisesWithNameOnly;

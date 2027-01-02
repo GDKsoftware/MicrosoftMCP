@@ -7,6 +7,7 @@ uses
   MSGraph.Graph.Http,
   MicrosoftMcp.Mailbox.Resolver.Interfaces,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.SharePoint.Types,
   MicrosoftMcp.Tools.Services.Interfaces,
   MicrosoftMcp.Tools.GraphId;
@@ -15,12 +16,26 @@ type
   TSharePointReadPageParams = class(TSiteParams)
   private
     FPageId: string;
+    FOffset: Int64;
+    FMaxLength: Int64;
 
   public
     [GraphId]
     [SchemaName('page_id')]
     [SchemaDescription('Id of the page, from sharepoint_list_pages')]
     property PageId: string read FPageId write FPageId;
+
+    [Optional]
+    [SchemaMinimum(0)]
+    [SchemaDescription(TLimitedText.OffsetDescription)]
+    property Offset: Int64 read FOffset write FOffset;
+
+    [Optional]
+    [SchemaName(TLimitedText.MaxLengthSchemaName)]
+    [SchemaMinimum(TLimitedText.MinimumLength)]
+    [SchemaMaximum(TLimitedText.MaximumBytes)]
+    [SchemaDescription(TLimitedText.MaxLengthDescription)]
+    property MaxLength: Int64 read FMaxLength write FMaxLength;
   end;
 
   TSharePointReadPageTool = class(TMicrosoftTool<TSharePointReadPageParams, TPageContentResponse>)
@@ -40,7 +55,10 @@ uses
   MicrosoftMcp.Tools.Files.Support;
 
 resourcestring
-  ToolDescription = 'Reads one page of a SharePoint site as HTML. The mailbox only selects the account; a shared mailbox uses the account behind it.';
+  ToolDescription = 'Reads one page of a SharePoint site as HTML. ' +
+                    'An answer holds one piece of the content, as large as max_length allows or else the default of the server: ' +
+                    'when truncated is true, call again with offset set to next_offset to read on. ' +
+                    'The mailbox only selects the account; a shared mailbox uses the account behind it.';
 
 { TSharePointReadPageTool }
 
@@ -58,7 +76,9 @@ begin
   TAccountSupport.UseOwnAccount(Graph);
   const Page = TFilesSupport.SharePointClient(Graph).GetSitePageContent(Params.SiteId, Params.PageId);
 
-  Result := TPageContentResponse.From(Page, TAccountSupport.Note(Mailbox));
+  const Range = TTextRange.Create(Params.Offset, Params.MaxLength, FServices.DefaultMaxLength);
+  const Note = TAccountSupport.Note(Mailbox);
+  Result := TPageContentResponse.From(Page, Range, Note);
 end;
 
 end.

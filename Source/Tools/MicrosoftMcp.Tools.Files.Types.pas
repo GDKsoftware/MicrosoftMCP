@@ -5,7 +5,8 @@ interface
 uses
   MCPServer.Types,
   MSGraph.Graph.SharePoint.Types,
-  MSGraph.Graph.Drive.Types;
+  MSGraph.Graph.Drive.Types,
+  MicrosoftMcp.Tools.LimitedText.Response;
 
 type
   // A file or folder as the SharePoint and OneDrive tools list it.
@@ -52,8 +53,9 @@ type
     class function From(const Items: TArray<TFileEntry>; const HasMore: Boolean; const Note: string): TFileListResponse; static;
   end;
 
-  // The structured part of a file read; the content itself is a text block or an embedded resource.
-  TFileReadInfo = class
+  // The structured part of a file read; the content itself is a text block or an embedded resource. The inherited
+  // members describe the text; they stay false and 0 for an embedded resource.
+  TFileReadInfo = class(TLimitedTextResponse)
   private
     FName: string;
     FContentType: string;
@@ -67,11 +69,12 @@ type
     [SchemaName('content_type')]
     property ContentType: string read FContentType write FContentType;
 
-    [SchemaDescription('Size in bytes')]
+    [SchemaDescription('Size of the complete file in bytes')]
     property Size: Int64 read FSize write FSize;
 
     [SchemaName('is_text')]
-    [SchemaDescription('True when the content came as text, false when it came as an embedded resource')]
+    [SchemaDescription('True when the content came as text, false when it came as an embedded resource; truncated, full_size and next_offset ' +
+                       'describe the text and are false and 0 for an embedded resource')]
     property IsText: Boolean read FIsText write FIsText;
 
     [SchemaDescription('Remark when the account behind a shared mailbox was used; empty otherwise')]

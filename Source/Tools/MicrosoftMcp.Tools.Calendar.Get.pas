@@ -3,16 +3,37 @@ unit MicrosoftMcp.Tools.Calendar.Get;
 interface
 
 uses
+  MCPServer.Types,
   MSGraph.Graph.Http,
   MicrosoftMcp.Mailbox.Resolver.Interfaces,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
   MicrosoftMcp.Tools.Calendar.Types,
   MicrosoftMcp.Tools.Services.Interfaces;
 
 type
-  TCalendarGetTool = class(TMicrosoftTool<TEventParams, TCalendarEventResponse>)
+  TCalendarGetParams = class(TEventParams)
+  private
+    FOffset: Int64;
+    FMaxLength: Int64;
+
+  public
+    [Optional]
+    [SchemaMinimum(0)]
+    [SchemaDescription(TLimitedText.OffsetDescription)]
+    property Offset: Int64 read FOffset write FOffset;
+
+    [Optional]
+    [SchemaName(TLimitedText.MaxLengthSchemaName)]
+    [SchemaMinimum(TLimitedText.MinimumLength)]
+    [SchemaMaximum(TLimitedText.MaximumBytes)]
+    [SchemaDescription(TLimitedText.MaxLengthDescription)]
+    property MaxLength: Int64 read FMaxLength write FMaxLength;
+  end;
+
+  TCalendarGetTool = class(TMicrosoftTool<TCalendarGetParams, TCalendarEventResponse>)
   protected
-    function Run(const Params: TEventParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarEventResponse; override;
+    function Run(const Params: TCalendarGetParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarEventResponse; override;
 
   public
     const ToolName = 'calendar_get';
@@ -27,6 +48,8 @@ uses
 
 resourcestring
   ToolDescription = 'Reads one event of a mailbox calendar in full: time, location, organizer, attendees with their responses and the body. ' +
+                    'An answer holds one piece of the body, as large as max_length allows or else the default of the server: ' +
+                    'when truncated is true, call again with offset set to next_offset to read on. ' +
                     'Times in the answer are ISO 8601 UTC.';
 
 { TCalendarGetTool }
@@ -40,9 +63,13 @@ begin
   MarkReadOnly(True);
 end;
 
-function TCalendarGetTool.Run(const Params: TEventParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarEventResponse;
+function TCalendarGetTool.Run(const Params: TCalendarGetParams; const Mailbox: TResolvedMailbox; const Graph: TGraphHttpClient): TCalendarEventResponse;
 begin
-  Result := TCalendarEventResponse.From(TCalendarSupport.Client(Graph).GetEvent(Params.EventId));
+  const Calendar = TCalendarSupport.Client(Graph);
+  const Event = Calendar.GetEvent(Params.EventId);
+
+  const Range = TTextRange.Create(Params.Offset, Params.MaxLength, FServices.DefaultMaxLength);
+  Result := TCalendarEventResponse.From(Event, Range);
 end;
 
 end.

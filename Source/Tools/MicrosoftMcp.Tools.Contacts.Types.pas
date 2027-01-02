@@ -6,6 +6,8 @@ uses
   MCPServer.Types,
   MSGraph.Graph.Contacts.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
+  MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
 type
@@ -40,7 +42,7 @@ type
     class function From(const Contacts: TArray<TContact>): TContactsSearchResponse; static;
   end;
 
-  TContactDetailResponse = class
+  TContactDetailResponse = class(TLimitedTextResponse)
   private
     FId: string;
     FDisplayName: string;
@@ -101,9 +103,11 @@ type
     property Birthday: string read FBirthday write FBirthday;
 
     [SchemaName('personal_notes')]
+    [SchemaDescription('Notes about the contact from offset on, at most max_length bytes of them')]
     property PersonalNotes: string read FPersonalNotes write FPersonalNotes;
 
-    class function From(const Contact: TContact): TContactDetailResponse; static;
+    // The contact with the piece of its notes Range asks for; raises EToolArgumentError for a range TLimitedText refuses.
+    class function From(const Contact: TContact; const Range: TTextRange): TContactDetailResponse; static;
   end;
 
   TContactActionResponse = class
@@ -219,8 +223,10 @@ end;
 
 { TContactDetailResponse }
 
-class function TContactDetailResponse.From(const Contact: TContact): TContactDetailResponse;
+class function TContactDetailResponse.From(const Contact: TContact; const Range: TTextRange): TContactDetailResponse;
 begin
+  const Notes = TLimitedText.Create(Contact.PersonalNotes, Range);
+
   Result := TContactDetailResponse.Create;
 
   Result.Id             := Contact.Id;
@@ -236,7 +242,8 @@ begin
   Result.Department     := Contact.Department;
   Result.OfficeLocation := Contact.OfficeLocation;
   Result.Birthday       := Contact.Birthday;
-  Result.PersonalNotes  := Contact.PersonalNotes;
+  Result.PersonalNotes  := Notes.Text;
+  Result.DescribePiece(Notes);
 
   Result.BusinessAddress := FormatAddress(Contact.BusinessAddress);
   Result.HomeAddress     := FormatAddress(Contact.HomeAddress);

@@ -21,6 +21,9 @@ type
     function Accounts: IUpstreamAccounts;
     function AccountPageUrl: string;
 
+    // Bytes of a long text in one answer when the client passes no max_length.
+    function DefaultMaxLength: Int64;
+
     // Owned by the services object.
     function Errors: TGraphErrorTranslator;
   end;

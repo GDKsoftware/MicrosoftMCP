@@ -50,6 +50,15 @@ With `send_response` false `calendar_respond` and `calendar_respond_many` only r
 
 `calendar_search` reads every event of the period it searches, so one call covers at most 366 days; search a longer period in several calls.
 
+One answer holds one piece of a long text: the body of `mail_read` and `calendar_get`, the HTML of `sharepoint_read_page` and `mail_get_signature`, the notes of `contacts_get`, and the text of a file read with `onedrive_read` or `sharepoint_read_file`. A piece is 64 KB (65,536 bytes of UTF-8) unless the call or the server says otherwise, and never more than 1 MB (1,048,576 bytes). The default is smaller than the upper bound because an answer has to fit in the context of the client that asked for it; a client with room to spare asks for more. A longer text is read in pieces:
+
+- These tools take an optional `offset`, a byte position in the text; 0 or no `offset` reads from the start.
+- They take an optional `max_length`, the most bytes of the text in one answer, from 1 to 1,048,576. Without `max_length`, or with 0, the piece is as large as `MICROSOFTMCP_DEFAULT_MAX_LENGTH` says. A value outside the range is refused with an error. A character larger than `max_length` still comes whole, so an answer with `truncated` true always holds text.
+- Their answers carry `truncated`, `full_size` and `next_offset`. When `truncated` is true, call the tool again with `offset` set to `next_offset` and repeat until `truncated` is false. `full_size` is the size of the complete text in bytes; `next_offset` equals `full_size` when nothing follows.
+- A piece starts and ends between two characters, so the pieces read one after the other are exactly the text. HTML can be divided inside a tag or an element.
+- An `offset` that is negative, past the end of the text or inside a character is refused with an error; an `offset` equal to `full_size` gives an empty text. A file that comes back as an embedded resource comes whole: it takes no `offset`, `max_length` does not apply to it, and its `truncated`, `full_size` and `next_offset` are false and 0.
+- The server keeps nothing between two calls: every call reads the complete text from Microsoft Graph and returns the piece at `offset`. When the text changes between two calls, the pieces are pieces of different versions and may not join up. A different `full_size` than in the earlier answer shows that; read again from offset 0 then.
+
 ## Requirements
 
 - Delphi 12.2 or newer. Developed and tested with Delphi 13 on Win64 and Linux64.
@@ -79,6 +88,7 @@ or, in an existing clone, `git submodule update --init`. The nested submodules o
 | `MICROSOFTMCP_DB` | required with `postgres` | FireDAC connection string, for example `DriverID=PG;Server=127.0.0.1;Port=5432;Database=microsoftmcp;User_Name=microsoftmcp;Password=...`. |
 | `MICROSOFTMCP_MIGRATIONS` | `<exe folder>/migrations` | Folder that holds `postgres/NNNN_*.sql`. A build started from `bin/<platform>/<config>` finds the `migrations/` folder of the repository. |
 | `MICROSOFTMCP_REQUEST_STATE_KEY` | optional | Signing secret for the `requestState` of the MCP library, which carries a confirmation question to the client and back. You can leave it empty: the program then generates a random key per process. |
+| `MICROSOFTMCP_DEFAULT_MAX_LENGTH` | `65536` | Bytes of a long text in one tool answer when the call passes no `max_length`, from `1` to `1048576`. See the pieces of a long text under Tools. |
 
 A configuration error stops the program at startup with a message that names the variable, never its value.
 

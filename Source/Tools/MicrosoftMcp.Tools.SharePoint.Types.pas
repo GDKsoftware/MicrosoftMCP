@@ -6,6 +6,8 @@ uses
   MCPServer.Types,
   MSGraph.Graph.SharePoint.Types,
   MicrosoftMcp.Tools.Base,
+  MicrosoftMcp.Tools.LimitedText,
+  MicrosoftMcp.Tools.LimitedText.Response,
   MicrosoftMcp.Tools.GraphId;
 
 type
@@ -66,7 +68,7 @@ type
     class function From(const Pages: TArray<TSitePage>; const Note: string): TPagesResponse; static;
   end;
 
-  TPageContentResponse = class
+  TPageContentResponse = class(TLimitedTextResponse)
   private
     FId: string;
     FTitle: string;
@@ -82,13 +84,14 @@ type
     property WebUrl: string read FWebUrl write FWebUrl;
 
     [SchemaName('content_html')]
-    [SchemaDescription('The text web parts of the page as HTML')]
+    [SchemaDescription('The text web parts of the page as HTML from offset on, at most max_length bytes of it')]
     property ContentHtml: string read FContentHtml write FContentHtml;
 
     [SchemaDescription('Remark when the account behind a shared mailbox was used; empty otherwise')]
     property Note: string read FNote write FNote;
 
-    class function From(const Page: TSitePage; const Note: string): TPageContentResponse; static;
+    // The page with the piece of its content Range asks for; raises EToolArgumentError for a range TLimitedText refuses.
+    class function From(const Page: TSitePage; const Range: TTextRange; const Note: string): TPageContentResponse; static;
   end;
 
   TSiteParams = class(TMicrosoftToolParams)
@@ -160,15 +163,18 @@ end;
 
 { TPageContentResponse }
 
-class function TPageContentResponse.From(const Page: TSitePage; const Note: string): TPageContentResponse;
+class function TPageContentResponse.From(const Page: TSitePage; const Range: TTextRange; const Note: string): TPageContentResponse;
 begin
+  const Content = TLimitedText.Create(Page.ContentHtml, Range);
+
   Result := TPageContentResponse.Create;
 
   Result.Id          := Page.Id;
   Result.Title       := Page.Title;
   Result.WebUrl      := Page.WebUrl;
-  Result.ContentHtml := Page.ContentHtml;
+  Result.ContentHtml := Content.Text;
   Result.Note        := Note;
+  Result.DescribePiece(Content);
 end;
 
 end.
